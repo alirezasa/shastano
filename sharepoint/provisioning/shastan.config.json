@@ -1,13 +1,25 @@
 {
-  "SiteUrl": "http://srv-shp-web:8080",
-  "Zone": "Default",
+  "SiteUrl": "http://srv-shpfront:<PORT>",
+  "PublicUrl": "https://innovation.shastan.ir",
+  "WebApplicationName": "sharepoint - innovation",
+  "Zone": "Auto",
   "EnableAnonymousOnWebApplication": true,
+
+  "Authentication": {
+    "Mode": "Both",
+    "MembershipProvider": "ShastanLdapMember",
+    "RoleProvider": "ShastanLdapRole",
+    "SignInPage": "/_layouts/15/Shastan/login.aspx"
+  },
+
+  "DomainMap": { "AD.SHASTANGROUP.IR": "SHASTAN", "AD": "SHASTAN" },
+  "LegacyHosts": ["srv-shp-web"],
 
   "CompaniesCsv": "companies.csv",
   "Categories": ["پتروشیمی", "نفت و گاز", "پالایش و روانکار", "خدمات مهندسی", "سرمایه‌گذاری"],
 
-  "HoldingAdminsMembers": ["AD.SHASTANGROUP.IR\\SHN-Holding-Admins"],
-  "HoldingReviewersMembers": ["AD.SHASTANGROUP.IR\\SHN-Holding-Reviewers"],
+  "HoldingAdminsMembers": ["SHASTAN\\SHN-Holding-Admins"],
+  "HoldingReviewersMembers": ["SHASTAN\\SHN-Holding-Reviewers"],
   "VisitorsMembers": ["c:0(.s|true"],
 
   "HoldingNotifyEmails": "ict@shastan.ir"

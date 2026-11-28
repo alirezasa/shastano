@@ -7,6 +7,9 @@
 #>
 param([string]$ConfigPath = (Join-Path $PSScriptRoot 'shastan.config.json'))
 $config = Get-Content $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
+. (Join-Path $PSScriptRoot 'ShastanCommon.ps1')
+Assert-ShastanConfig $config
+$auth = Get-ShastanAuth $config
 $base = $config.SiteUrl.TrimEnd('/')
 $api = "$base/_api/web/lists/getbytitle"
 
@@ -20,6 +23,7 @@ $tests = @(
   @{ Name = 'REST: پیشنهادها (نباید باز شود)'; Url = "$api('Proposals')/items?`$select=Title&`$top=1"; Expect = 401 },
   @{ Name = 'کپچا'; Url = "$base/_layouts/15/Shastan/Captcha.ashx"; Expect = 200 }
 )
+if ($auth.Forms) { $tests += @{ Name = 'صفحه‌ی ورود اختصاصی'; Url = "$base$($auth.SignInPage)"; Expect = 200 } }
 
 $fail = 0
 foreach ($t in $tests) {

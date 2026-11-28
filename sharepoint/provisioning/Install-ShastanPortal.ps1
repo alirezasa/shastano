@@ -35,9 +35,12 @@ if (-not (Get-PSSnapin Microsoft.SharePoint.PowerShell -ErrorAction SilentlyCont
 function Write-Step([string]$m) { Write-Host "`n==> $m" -ForegroundColor Cyan }
 function Write-Ok([string]$m) { Write-Host "    [OK] $m" -ForegroundColor Green }
 function Write-Note([string]$m) { Write-Host "    [!] $m" -ForegroundColor Yellow }
+. (Join-Path $PSScriptRoot 'ShastanCommon.ps1')
 
 # ---------------------------------------------------------------- ورودی‌ها
 $config = Get-Content $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
+Assert-ShastanConfig $config
+$auth = Get-ShastanAuth $config
 $defs = Get-Content (Join-Path $PSScriptRoot 'lists.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $csvPath = Join-Path $PSScriptRoot $config.CompaniesCsv
 if (-not (Test-Path $csvPath)) {
@@ -69,7 +72,8 @@ if ($problems) { throw ("اشکال در companies.csv:`n - " + ($problems -join
 $site = Get-SPSite $config.SiteUrl
 $web = $site.RootWeb
 $webApp = $site.WebApplication
-Write-Host "سایت: $($web.Url)   |   Web Application: $($webApp.Url)   |   شرکت‌ها: $($companies.Count)"
+$zones = @(Resolve-ShastanZones $webApp $config)
+Write-Host "سایت: $($web.Url)   |   Web Application: $($webApp.Name) ($($webApp.Url))   |   Zone: $($zones -join ', ')   |   ورود: $($auth.Mode)   |   شرکت‌ها: $($companies.Count)"
 # ---------------------------------------------------------------- بررسی مجوز حساب اجراکننده
 # Farm Admin بودن برای تغییر محتوای سایت کافی نیست؛ حساب باید Site Collection Admin باشد یا
 # در User Policy مربوط به Web Application دسترسی Full Control داشته باشد.
@@ -97,18 +101,19 @@ if ($WhatIfOnly) { Write-Note 'حالت WhatIfOnly: تغییری اعمال نش
 
 # ---------------------------------------------------------------- ۱. Web Application
 Write-Step 'تنظیمات Web Application'
-$zone = [Microsoft.SharePoint.Administration.SPUrlZone]$config.Zone
-$iis = $webApp.IisSettings[$zone]
-if (-not $iis.AllowAnonymous) {
-  if ($config.EnableAnonymousOnWebApplication) {
-    $iis.AllowAnonymous = $true
-    $webApp.Update()
-    $webApp.ProvisionGlobally()
-    Write-Ok "دسترسی ناشناس روی Zone $($config.Zone) فعال شد"
-  } else {
-    Write-Note "دسترسی ناشناس روی Zone $($config.Zone) خاموش است؛ کاربران عمومی بدون ورود صفحات را نخواهند دید."
-  }
-} else { Write-Ok 'دسترسی ناشناس Zone فعال است' }
+$changedZones = @()
+foreach ($z in $zones) {
+  $iis = $webApp.IisSettings[$z]
+  if (-not $iis) { Write-Note "Zone $z در این Web Application گسترش داده نشده است"; continue }
+  if ($iis.AllowAnonymous) { Write-Ok "دسترسی ناشناس Zone $z فعال است"; continue }
+  if ($config.EnableAnonymousOnWebApplication) { $iis.AllowAnonymous = $true; $changedZones += $z }
+  else { Write-Note "دسترسی ناشناس روی Zone $z خاموش است؛ کاربران عمومی بدون ورود صفحات را نخواهند دید." }
+}
+if ($changedZones) {
+  $webApp.Update()
+  $webApp.ProvisionGlobally()
+  Write-Ok "دسترسی ناشناس روی Zone $($changedZones -join ', ') فعال شد"
+}
 
 # REST: اجازه‌ی خواندن آیتم‌های لیست برای کاربر ناشناس (پیش‌فرض SP 2013+ مسدود است)
 try {
@@ -170,23 +175,19 @@ function Ensure-Group([string]$name, [string]$description) {
   }
   return $g
 }
-# DOMAIN\name: اگر نام کامل دامنه‌ی خود سرور (مثل AD.SHASTANGROUP.IR) آمده باشد، به نام کوتاه (NetBIOS) تبدیل می‌شود
-function Resolve-Login([string]$login) {
-  $login = $login.Trim()
-  if ($login -match '^([^\\]+)\\(.+)$') {
-    $domain = $Matches[1]; $name = $Matches[2]
-    if ($env:USERDNSDOMAIN -and $env:USERDOMAIN -and $domain -ieq $env:USERDNSDOMAIN) { return "$($env:USERDOMAIN)\$name" }
-  }
-  return $login
-}
 function Add-Members($group, $logins) {
   foreach ($raw in @($logins)) {
     if ([string]::IsNullOrWhiteSpace($raw)) { continue }
-    $login = Resolve-Login $raw
-    try { $group.AddUser($web.EnsureUser($login)); Write-Ok "$login → $($group.Name)" }
-    catch {
-      Write-Note "افزودن $login به $($group.Name) ناموفق بود: $($_.Exception.Message)"
-      Write-Note "  → گروه در AD وجود دارد و از نوع Security است؟ بررسی: net group `"$($login.Split('\')[-1])`" /domain  — پس از ساخت گروه، اسکریپت را دوباره اجرا کنید."
+    foreach ($login in (Get-ShastanMemberClaims $raw $config)) {
+      try { $group.AddUser($web.EnsureUser($login)); Write-Ok "$login → $($group.Name)" }
+      catch {
+        Write-Note "افزودن $login به $($group.Name) ناموفق بود: $($_.Exception.Message)"
+        if ($login -like 'c:0-.f|*') {
+          Write-Note "  → Providerهای $($auth.MembershipProvider)/$($auth.RoleProvider) در web.config ثبت و Set-ShastanFormsAuth.ps1 اجرا شده است؟ نام گروه همان cn گروه در AD است؟"
+        } else {
+          Write-Note "  → گروه در AD وجود دارد و از نوع Security است؟ بررسی: net group `"$($login.Split('\')[-1])`" /domain  — پس از ساخت گروه، اسکریپت را دوباره اجرا کنید."
+        }
+      }
     }
   }
 }
@@ -205,6 +206,8 @@ $gVisitors = Ensure-Group 'SHN-Visitors' 'همه‌ی کاربران واردش�
 Add-Members $gAdmins $config.HoldingAdminsMembers
 Add-Members $gReviewers $config.HoldingReviewersMembers
 Add-Members $gVisitors $config.VisitorsMembers
+# همه‌ی کاربرانی که با صفحه‌ی ورود (LDAP) وارد می‌شوند
+if ($auth.Forms) { Add-Members $gVisitors @("c:0(.s|forms:$($auth.MembershipProvider.ToLower())") }
 
 $companyGroups = @{}
 foreach ($c in $companies) {

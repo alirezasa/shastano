@@ -1,13 +1,31 @@
-<%@ Assembly Name="Microsoft.SharePoint.IdentityModel, Version=16.0.0.0, Culture=neutral, PublicKeyToken=71e9bce111e9429c" %>
+﻿<%@ Assembly Name="Microsoft.SharePoint.IdentityModel, Version=16.0.0.0, Culture=neutral, PublicKeyToken=71e9bce111e9429c" %>
+<%@ Assembly Name="Microsoft.SharePoint, Version=16.0.0.0, Culture=neutral, PublicKeyToken=71e9bce111e9429c" %>
 <%@ Page Language="C#" AutoEventWireup="false" Inherits="Microsoft.SharePoint.IdentityModel.Pages.FormsSignInPage" %>
+<%@ Import Namespace="Microsoft.SharePoint" %>
 <%--
   صفحه‌ی ورود اختصاصی سکوی نوآوری شستان (FBA + LdapMembershipProvider روی Active Directory)
   محل استقرار: 16\TEMPLATE\LAYOUTS\Shastan\login.aspx  →  https://<site>/_layouts/15/Shastan/login.aspx
-  در Central Admin → Web Applications → Authentication Providers → Zone: Internet →
-    Sign In Page URL = Custom Sign In Page: /_layouts/15/Shastan/login.aspx
+  تنظیم: Set-ShastanFormsAuth.ps1 (یا Central Admin → Authentication Providers → Sign In Page URL).
   نکته: کلاس پایه (FormsSignInPage) کنترل asp:Login با شناسه‌ی signInControl را پیدا و احراز هویت و
-  بازگشت به آدرس Source را خودش انجام می‌دهد؛ این صفحه فقط ظاهر را عوض می‌کند و کد سمت سرور ندارد.
+  بازگشت به آدرس Source را خودش انجام می‌دهد؛ کد زیر فقط پیوند «ورود با حساب ویندوز» را می‌سازد.
 --%>
+<script runat="server">
+  // ورود با حساب ویندوز (رایانه‌های عضو دامنه در شبکه‌ی داخلی)؛ فقط وقتی Windows هم روی Zone فعال باشد کار می‌کند
+  protected bool WindowsEnabled()
+  {
+    try
+    {
+      SPSite site = SPContext.Current.Site;
+      return site.WebApplication.GetIisSettingsWithFallback(site.Zone).UseWindowsIntegratedAuthentication;
+    }
+    catch { return false; }
+  }
+  protected string WindowsSignInUrl()
+  {
+    string back = Request.QueryString["ReturnUrl"] ?? Request.QueryString["Source"] ?? "/";
+    return "/_windows/default.aspx?ReturnUrl=" + HttpUtility.UrlEncode(back);
+  }
+</script>
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head runat="server">
@@ -81,6 +99,10 @@
             </LayoutTemplate>
           </asp:Login>
         </form>
+
+        <% if (WindowsEnabled()) { %>
+        <a href="<%= WindowsSignInUrl() %>" class="shn-btn shn-btn-ghost tw-mt-4 tw-w-full"><i class="fa-brands fa-windows" aria-hidden="true"></i> ورود خودکار با حساب ویندوز (شبکه‌ی داخلی)</a>
+        <% } %>
 
         <div class="tw-mt-8 tw-flex tw-items-center tw-justify-between tw-border-t tw-border-surface-line tw-pt-5 tw-text-xs tw-text-ink-muted">
           <a href="/" class="hover:tw-text-ocean-700"><i class="fa-solid fa-arrow-right tw-ms-1" aria-hidden="true"></i> بازگشت به سایت</a>

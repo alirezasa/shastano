@@ -69,6 +69,9 @@ dist/sharepoint/
 
 ## ۴. تکمیل تنظیمات (روی سرور)
 
+> `shastan.config.json` مخزن اکنون برای سیستم داخلی جدید تنظیم شده است (`Zone: Auto`، `Authentication`، `DomainMap`)؛
+> توضیح کلیدهای جدید در [`06-migration-internal.md`](06-migration-internal.md) بخش ۷.
+
 **`provisioning\shastan.config.json`**
 ```json
 {
@@ -200,6 +203,9 @@ cd C:\Deploy\shastan\provisioning
 - [ ] کد امنیتی اشتباه → پیام خطا.
 
 ## ۹. انتقال به دامنه (آینده)
+
+> **انتقال به سیستم داخلی جدید (`srv-shpfront`، `innovation.shastan.ir`، `shastan.local`) با ShareGate:**
+> راهنمای گام‌به‌گام و اسکریپت خودکار در [`06-migration-internal.md`](06-migration-internal.md). مراحل زیر روش دستی قبلی است.
 
 1. رکورد DNS و گواهی SSL برای دامنه (مثلاً `innovation.shastan.ir`).
 2. Central Admin → **Alternate Access Mappings** و گسترش Web Application به Zone **Internet** با HTTPS، دسترسی ناشناس و **FBA (LDAP)** + صفحه‌ی ورود `/_layouts/15/Shastan/login.aspx` — جزئیات کامل در [`02-authentication-fba-ldap.md`](02-authentication-fba-ldap.md).
