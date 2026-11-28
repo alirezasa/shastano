@@ -31,17 +31,31 @@ function Find-ShastanZone($webApp, [string]$url) {
 # Zoneهایی که کاربران از آن‌ها وارد می‌شوند:
 #   Zone = Auto (یا خالی) → Zone نشانی داخلی (SiteUrl) و Zone نشانی عمومی (PublicUrl) طبق AAM
 #   Zone = Default / Internet / ... → فقط همان Zone
+# اگر نشانی فقط در AAM یک Zone آمده ولی آن Zone گسترش (Extend) داده نشده است — مثلاً
+# Intranet = https://noavar.shastan.ir روی همان سایت IIS پیش‌فرض — شیرپوینت تنظیمات احراز هویت و ناشناس
+# Zone Default را برای آن به کار می‌برد؛ پس همان Default تنظیم می‌شود.
 function Resolve-ShastanZones($webApp, $config) {
+  $default = [Microsoft.SharePoint.Administration.SPUrlZone]::Default
   $name = [string]$config.Zone
-  if ($name -and $name -ne 'Auto') { return @([Microsoft.SharePoint.Administration.SPUrlZone]$name) }
+  $found = @()
+  if ($name -and $name -ne 'Auto') { $found = @([Microsoft.SharePoint.Administration.SPUrlZone]$name) }
+  else {
+    foreach ($url in @([string]$config.SiteUrl, [string]$config.PublicUrl)) {
+      if (-not $url) { continue }
+      $z = Find-ShastanZone $webApp $url
+      if ($null -eq $z) { Write-Host "    [!] نشانی $url در Alternate Access Mapping وب‌اپلیکیشن $($webApp.Url) پیدا نشد" -ForegroundColor Yellow; continue }
+      $found += $z
+    }
+  }
   $zones = @()
-  foreach ($url in @([string]$config.SiteUrl, [string]$config.PublicUrl)) {
-    if (-not $url) { continue }
-    $z = Find-ShastanZone $webApp $url
-    if ($null -eq $z) { Write-Host "    [!] نشانی $url در Alternate Access Mapping وب‌اپلیکیشن $($webApp.Url) پیدا نشد" -ForegroundColor Yellow; continue }
+  foreach ($z in $found) {
+    if (-not $webApp.IisSettings.ContainsKey($z)) {
+      Write-Host "    [i] Zone $z فقط در AAM است (گسترش داده نشده)؛ تنظیمات Zone Default برای آن اعمال می‌شود" -ForegroundColor DarkCyan
+      $z = $default
+    }
     if ($zones -notcontains $z) { $zones += $z }
   }
-  if (-not $zones) { $zones = @([Microsoft.SharePoint.Administration.SPUrlZone]::Default) }
+  if (-not $zones) { $zones = @($default) }
   return $zones
 }
 

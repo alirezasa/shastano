@@ -3,7 +3,7 @@
 | | |
 |--|--|
 | سایت فعلی (مبدأ) | `http://srv-shp-web:8080` — دامنه‌ی `AD.SHASTANGROUP.IR` |
-| نشانی سایت (داخلی و عمومی) | **`https://noavar.shastan.ir`** — وب‌اپلیکیشن جدید روی `srv-shpfront` |
+| نشانی سایت | **`https://noavar.shastan.ir`** — وب‌اپلیکیشن `SharePoint - noavar` (`http://srv-shpfront:2029`) |
 | دامنه‌ی کاربران | `shastan.local` (NetBIOS معمولاً `SHASTAN`) |
 | ورود | **صفحه‌ی ورود اختصاصی (FBA + LDAP)** برای کاربران هلدینگ و کارشناسان شرکت‌ها + پیوند «ورود خودکار با حساب ویندوز» برای شبکه‌ی داخلی |
 | ثبت‌نام | **ندارد** — هیچ صفحه یا دکمه‌ی ثبت‌نامی نیست؛ فقط حساب‌های AD که عضو گروه‌های سکو هستند وارد پنل می‌شوند |
@@ -75,7 +75,15 @@
       احراز هویت **Windows (NTLM)**؛ Application Pool با همان حساب سرویس وب‌اپلیکیشن‌های دیگر.
 - [ ] **Site Collection در ریشه** (`https://noavar.shastan.ir/`) با قالب **Team Site** (کلاسیک).
       Site Collection Administrator = حسابی که اسکریپت‌ها را اجرا می‌کند.
-- [ ] Alternate Access Mapping: Zone Default = `https://noavar.shastan.ir` (نشانی داخلی و عمومی یکی است).
+- [ ] Alternate Access Mapping (پیکربندی فعلی):
+
+  | Zone | نشانی |
+  |------|-------|
+  | Default | `http://srv-shpfront:2029` |
+  | Intranet | `https://noavar.shastan.ir` |
+
+  لازم نیست Zone Intranet را Extend کنید: وقتی Zone فقط در AAM است، شیرپوینت تنظیمات Zone Default را برای آن به کار می‌برد و
+  اسکریپت‌ها هم دسترسی ناشناس و صفحه‌ی ورود را روی Default تنظیم می‌کنند (پیام «فقط در AAM است» در خروجی طبیعی است).
 - [ ] رکورد DNS `noavar.shastan.ir` در **DNS داخلی هم** (سرورهای شیرپوینت اسکریپت‌ها و آزمون را با همین نشانی اجرا می‌کنند)
       و **گواهی SSL** معتبر روی Binding پورت 443 سایت IIS (ورود با فرم فقط روی HTTPS).
 - [ ] از روی سرور شیرپوینت: `Invoke-WebRequest https://noavar.shastan.ir -UseDefaultCredentials` بدون خطای گواهی پاسخ بدهد.
@@ -150,7 +158,11 @@ git pull
 npm install
 npm run build
 ```
-پوشه‌ی `dist/sharepoint` را روی سرور شیرپوینت کپی کنید (مثلاً `C:\Deploy\shastan`).
+پوشه‌ی `dist/sharepoint` را روی سرور شیرپوینت کپی کنید: **`C:\Deploy\shastan`** و اسکریپت‌ها را از
+`C:\Deploy\shastan\sharepoint\provisioning` اجرا کنید.
+
+> ⚠️ پوشه‌ی سکوی نوآوری را با پوشه‌ی پایگاه دانش (`C:\Deploy\kb`) یکی نکنید؛ `Deploy-ShastanFiles.ps1` مستر پیج و صفحات را از
+> پوشه‌های کنار `provisioning` بارگذاری می‌کند و فایل‌های دو سامانه نباید قاطی شوند.
 اگر سایت در ریشه‌ی وب‌اپلیکیشن نیست (مثلاً `/sites/innovation`)، پیش از build: `$env:SHN_SP_SITE="/sites/innovation"`.
 
 ## ۷. shastan.config.json
