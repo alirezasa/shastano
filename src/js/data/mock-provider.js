@@ -53,6 +53,7 @@ export async function getCurrentUser() {
   if (role === 'public' || !MOCK_USERS[role]) return { isAnonymous: true, role: 'public' };
   const u = MOCK_USERS[role];
   const user = { isAnonymous: false, Id: u.Id, Title: u.Title, Email: u.Email, role: u.role, isAdmin: !!u.isAdmin };
+  if (u.role === 'holding') { user.canManage = true; user.holdingRole = u.isAdmin ? 'admin' : 'operator'; }
   if (role === 'company') {
     const c = db.items.companies.find((x) => x.Id === companyId) || db.items.companies[0];
     user.companyId = c.Id;
@@ -107,7 +108,9 @@ function shape(type, it, view) {
   return out;
 }
 
-const isPublic = (it) => it.published && it.published.WorkflowStatus !== 'Archived' && it.WorkflowStatus !== 'Archived';
+const isPublic = (it) => it.published && !it.published.Confidential && it.published.WorkflowStatus !== 'Archived' && it.WorkflowStatus !== 'Archived';
+// محرمانه: نسخه‌ی عمومی (published) ساخته نمی‌شود و نسخه‌ی قبلی هم حذف می‌شود (مثل بازسازی آیتم در شیرپوینت)
+const publishSnapshot = (it) => (it.data.Confidential ? null : { ...it.data, WorkflowStatus: 'Published' });
 
 // ---------- خواندن عمومی ----------
 export async function getDomains() { await wait(60); return clone(DOMAINS); }
@@ -197,8 +200,8 @@ export async function saveItem(type, id, values, { submit = false, files = [] } 
 
   // هر ویرایش توسط کاربر بدون حق تأیید، قلم را به Pending می‌برد (مثل Content Approval)
   if (u.role === 'holding') {
-    it.WorkflowStatus = 'Published'; it.Moderation = 0; it.published = { ...it.data, WorkflowStatus: 'Published' };
-    it.PublishedOn ||= now(); it.ReviewedOn = now(); it.ReviewerTitle = u.Title;
+    it.WorkflowStatus = 'Published'; it.published = publishSnapshot(it); it.Moderation = it.published ? 0 : 2;
+    if (it.published) it.PublishedOn ||= now(); it.ReviewedOn = now(); it.ReviewerTitle = u.Title;
   } else {
     it.WorkflowStatus = submit ? 'Submitted' : 'Draft';
     it.Moderation = 2;
@@ -223,7 +226,7 @@ export async function getAllItems(type) {
   return load().items[type].map((it) => shape(type, it, 'latest')).sort((a, b) => new Date(b.Modified) - new Date(a.Modified));
 }
 
-async function review(type, id, action, comment) {
+async function review(type, id, action, comment, opts = {}) {
   const u = await requireUser(['holding']);
   await wait(250);
   load();
@@ -232,10 +235,12 @@ async function review(type, id, action, comment) {
   it.ReviewedOn = now();
   it.ReviewerTitle = u.Title;
   it.Modified = now();
+  if (opts.confidential != null && TYPES[type].fields.some((f) => f.name === 'Confidential')) it.data.Confidential = !!opts.confidential;
   if (action === 'Approve') {
-    it.WorkflowStatus = 'Published'; it.Moderation = 0;
-    it.published = { ...it.data, WorkflowStatus: 'Published' };
-    it.PublishedOn ||= now();
+    it.WorkflowStatus = 'Published';
+    it.published = publishSnapshot(it);
+    it.Moderation = it.published ? 0 : 2;
+    if (it.published) it.PublishedOn ||= now();
   } else if (action === 'Return') {
     it.WorkflowStatus = 'Returned'; it.Moderation = 1;
   } else if (action === 'Reject') {
@@ -252,7 +257,25 @@ async function review(type, id, action, comment) {
   return shape(type, it, 'latest');
 }
 
-export const approve = (type, id, comment = '') => review(type, id, 'Approve', comment);
+export const approve = (type, id, comment = '', opts = {}) => review(type, id, 'Approve', comment, opts);
+
+export async function setConfidential(type, id, value) {
+  const u = await requireUser(['holding']);
+  await wait(200);
+  load();
+  const it = db.items[type].find((x) => x.Id === Number(id));
+  if (!it) throw new Error('قلم یافت نشد');
+  it.data.Confidential = !!value;
+  if (it.WorkflowStatus === 'Published' || it.WorkflowStatus === 'Archived') {
+    it.published = value ? null : { ...it.data, WorkflowStatus: it.WorkflowStatus };
+    it.Moderation = value ? 2 : 0;
+    if (!value) it.PublishedOn ||= now();
+  }
+  it.Modified = now();
+  addAudit(type, it, value ? 'Confidential' : 'Public', u.Title);
+  persist();
+  return shape(type, it, 'latest');
+}
 export const returnItem = (type, id, reason) => review(type, id, 'Return', reason);
 export const reject = (type, id, reason) => review(type, id, 'Reject', reason);
 export const archive = (type, id, reason = '') => review(type, id, 'Archive', reason);

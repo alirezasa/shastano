@@ -11,7 +11,7 @@ const P = IS_MOCK ? mock : sp;
 export const {
   getCurrentUser, getDomains, getCategories, getPublicItems, getPublicItem, getCompanyContact,
   getMyItems, getItem, getPublishedVersion, saveItem, getReviewQueue, getAllItems,
-  approve, returnItem, reject, archive, restore, setCallStatus, getHistory, getAudit,
+  approve, returnItem, reject, archive, restore, setConfidential, setCallStatus, getHistory, getAudit,
   getMessages, setMessageStatus, getProposals, setProposalStatus,
   getCaptcha, submitProposal, submitContact, resetDemo, getDemoRole, setDemoRole
 } = P;

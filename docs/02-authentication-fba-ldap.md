@@ -6,6 +6,9 @@
 
 ---
 
+> اکنون: نشانی `https://noavar.shastan.ir` و فعال‌سازی خودکار با `Set-ShastanFormsAuth.ps1` /
+> `Initialize-ShastanMigratedSite.ps1` — [`06-migration-internal.md`](06-migration-internal.md). بخش ۳ و ۴ این سند (Providerها و web.config) همچنان لازم است.
+
 ## ۱. معماری Zoneها
 
 | Zone | آدرس | احراز هویت | کاربرد |

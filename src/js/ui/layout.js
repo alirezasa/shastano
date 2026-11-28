@@ -2,7 +2,7 @@
 import { html, mount, shn, $$ } from '../core/util.js';
 import { fmtToday, faNum } from '../core/format.js';
 import { IS_MOCK } from '../config.js';
-import { icon } from './components.js';
+import { icon, HOLDING_ROLE_LABEL } from './components.js';
 import { url, loginUrl, logoutUrl } from './urls.js';
 import { getCurrentUser, getReviewQueue, setDemoRole, getDemoRole, resetDemo, getPublicItems } from '../data/repository.js';
 
@@ -105,7 +105,7 @@ async function renderUserArea(user) {
   }
 
   const panelLink = user.role === 'holding' ? url('adminPanel') : user.role === 'company' ? url('companyPanel') : null;
-  const roleLabel = user.role === 'holding' ? 'هلدینگ شستان' : user.companyTitle || 'کاربر سامانه';
+  const roleLabel = user.role === 'holding' ? `هلدینگ — ${HOLDING_ROLE_LABEL[user.holdingRole] || 'هلدینگ شستان'}` : user.role === 'company' ? `کارشناس ${user.companyTitle}` : 'کاربر سامانه';
   if (actions && user.role === 'holding') {
     mount(actions, html`<a href="${url('adminPanel')}" class="shn-btn shn-btn-sm shn-btn-warning tw-py-2">${icon('fa-list-check')} کارتابل <span class="tw-rounded-full tw-bg-slate-950 tw-px-1.5 tw-text-[10px] tw-text-amber-300" data-shn="queue-count">…</span></a>`);
     getReviewQueue().then((q) => { const c = shn('queue-count'); if (c) c.textContent = faNum(q.length); }).catch(() => {});

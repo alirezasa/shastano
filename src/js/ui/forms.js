@@ -43,6 +43,11 @@ function fieldControl(f, value, ctx) {
           ${icon('fa-regular fa-calendar', 'tw-text-ink-soft')}
         </button>
       </div>`;
+    case 'boolean':
+      return html`<label class="tw-flex tw-cursor-pointer tw-items-center tw-gap-3 tw-rounded-xl tw-border tw-border-surface-line tw-bg-slate-50 tw-px-4 tw-py-3 tw-text-sm">
+        <input id="${id}" name="${f.name}" type="checkbox" class="tw-h-4 tw-w-4" aria-describedby="${id}-hint" ${value === true || value === 1 ? raw('checked') : ''} ${disabled ? raw('disabled') : ''}>
+        <span class="tw-font-bold">${f.label}</span>
+      </label>`;
     case 'files':
       return html`<div>
         ${ctx.values.Attachments?.length ? html`<ul class="tw-mb-2 tw-space-y-1 tw-text-xs">${ctx.values.Attachments.map((a) => html`<li class="tw-flex tw-items-center tw-gap-2 tw-text-ink-muted">${icon('fa-paperclip')}${a.name}</li>`)}</ul>` : ''}
@@ -66,12 +71,12 @@ function fieldControl(f, value, ctx) {
 export function renderFields(type, values = {}, { role = 'company', domains = [], categories = [], readonly = [] } = {}) {
   const ctx = { values, domains, categories, readonly };
   const fields = TYPES[type].fields.filter((f) => role === 'holding' || !f.holdingOnly || readonly.includes(f.name));
-  const wide = (f) => ['note', 'files'].includes(f.type) || f.name === 'Title';
+  const wide = (f) => ['note', 'files', 'boolean'].includes(f.type) || f.name === 'Title';
   return html`<div class="tw-grid tw-grid-cols-1 tw-gap-x-5 tw-gap-y-5 sm:tw-grid-cols-2">
     ${fields.map((f) => {
       const v = f.type === 'domain' ? values.DomainId : f.type === 'category' ? values.CategoryId : values[f.name];
       return html`<div class="${wide(f) ? 'sm:tw-col-span-2' : ''}" data-field="${f.name}">
-        <label class="shn-label" for="f-${f.name}">${f.label}${req(f)}</label>
+        ${f.type === 'boolean' ? '' : html`<label class="shn-label" for="f-${f.name}">${f.label}${req(f)}</label>`}
         ${fieldControl(f, v, ctx)}
         <span id="f-${f.name}-hint" class="shn-hint">${f.hint || ''}${f.max && f.type === 'note' ? html` <span data-count-for="${f.name}"></span>` : ''}</span>
         <span id="f-${f.name}-err" class="shn-error" hidden></span>
@@ -96,6 +101,7 @@ export function collectFields(form, type, { role = 'company', requireAll = true 
     const el = form.elements[f.name];
     if (!el) continue;
     if (f.type === 'files') { files = el._files || Array.from(el.files || []); continue; }
+    if (f.type === 'boolean') { values[f.name] = !!el.checked; continue; }
     let v = typeof el.value === 'string' ? el.value.trim() : el.value;
     if (f.type === 'number' || f.type === 'percent') v = v === '' ? null : Number(faDigits(v).replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
     if (f.type === 'domain' || f.type === 'category') v = v ? Number(v) : null;

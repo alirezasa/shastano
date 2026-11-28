@@ -2,9 +2,10 @@
 
 پورتال تبادل فناوری هلدینگ شستان روی **SharePoint Server 2019 (On-Premises)** با سه نوع کاربر:
 
-1. **کاربر عمومی** — بدون ورود، محتوای منتشرشده را می‌بیند و برای مسائل فناورانه پیشنهاد می‌فرستد.
-2. **کاربر شرکت تابعه** — اطلاعات شرکت را ثبت می‌کند؛ پس از تأیید هلدینگ منتشر می‌شود.
-3. **کاربر هلدینگ** — کارتابل بررسی، تأیید/برگشت/رد و مدیریت همه‌ی اطلاعات.
+1. **کاربر عمومی** — بدون ورود (و بدون ثبت‌نام)، محتوای منتشرشده و غیرمحرمانه را می‌بیند و برای مسائل فناورانه پیشنهاد می‌فرستد.
+2. **کارشناسان شرکت** (`SHN-Company-Experts`) — اطلاعات شرکت خودشان را ثبت می‌کنند؛ پس از تأیید هلدینگ منتشر می‌شود.
+3. **هلدینگ** — `SHN-Admins` (ادمین)، `SHN-Operators` (مدیر بهره‌بردار: بررسی + مدیریت محتوا)، `SHN-Reviewers` (کارشناس بررسی‌کننده).
+   موارد «محرمانه» حتی پس از تأیید منتشر نمی‌شوند و فقط هلدینگ و شرکت صاحب آن می‌بینند.
 
 ## مستندات
 
@@ -15,6 +16,7 @@
 | [`docs/03-phase1-frontend.md`](docs/03-phase1-frontend.md) | فاز ۱: صفحات، ساختار کد، اجرا و تست |
 | [`docs/04-sharepoint-deployment.md`](docs/04-sharepoint-deployment.md) | **راهنمای گام‌به‌گام استقرار روی شیرپوینت**: لیست‌ها، کتابخانه‌ها، اسکریپت‌ها، تست |
 | [`docs/05-security-assessment-form.md`](docs/05-security-assessment-form.md) | پاسخ فرم درخواست ارزیابی امنیتی (افتا) + [شمای معماری هدف ارزیابی](docs/img/architecture-toe.png) |
+| [`docs/06-migration-internal.md`](docs/06-migration-internal.md) | **انتقال به سیستم داخلی** (`https://noavar.shastan.ir`، دامنه‌ی `shastan.local`، صفحه‌ی ورود LDAP، چهار گروه نقش، محتوای محرمانه) بعد از ShareGate با `Initialize-ShastanMigratedSite.ps1` |
 
 ## اجرای سریع
 
@@ -31,3 +33,15 @@ npm run serve   # http://localhost:8080
 - `dist/sharepoint/` — **بسته‌ی استقرار شیرپوینت** (مستر پیج، صفحات، فایل‌های قالب، هندلرها و اسکریپت‌های PowerShell؛ بدون داده‌ی نمایشی)
 
 قالب اولیه برای مقایسه در `_original/` نگهداری شده است.
+
+## انتقال به سیستم داخلی (خلاصه)
+
+بعد از انتقال داده‌ها با ShareGate، `shastan.config.json` را تکمیل کنید (`SiteUrl` با پورت واقعی) و روی سرور شیرپوینت:
+
+```powershell
+cd C:\Deploy\shastan\provisioning
+Set-ExecutionPolicy -Scope Process Bypass
+.\Initialize-ShastanMigratedSite.ps1 -WhatIfOnly
+.\Initialize-ShastanMigratedSite.ps1
+```
+گام‌به‌گام کامل: [`docs/06-migration-internal.md`](docs/06-migration-internal.md).
