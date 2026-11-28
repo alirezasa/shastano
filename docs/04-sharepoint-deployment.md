@@ -36,6 +36,9 @@
 
 ## ۲. گروه‌های Active Directory
 
+> **ساختار فعلی چهار گروه است** (`SHN-Admins`، `SHN-Operators`، `SHN-Reviewers`، `SHN-Company-Experts`) و گروه AD هر شرکت
+> مستقیماً روی پوشه‌ی همان شرکت مجوز می‌گیرد؛ جدول زیر ساختار قبلی است. جزئیات: [`06-migration-internal.md`](06-migration-internal.md) بخش «نقش‌ها».
+
 | گروه AD (پیشنهادی) | اعضا | نقش در سکو |
 |--------------------|------|-----------|
 | `SHN-Holding-Admins` | مدیران سامانه در هلدینگ | کارتابل + مدیریت لیست‌ها |
@@ -204,7 +207,7 @@ cd C:\Deploy\shastan\provisioning
 
 ## ۹. انتقال به دامنه (آینده)
 
-> **انتقال به سیستم داخلی جدید (`srv-shpfront`، `innovation.shastan.ir`، `shastan.local`) با ShareGate:**
+> **انتقال به سیستم داخلی جدید (`https://noavar.shastan.ir`، `shastan.local`) با ShareGate:**
 > راهنمای گام‌به‌گام و اسکریپت خودکار در [`06-migration-internal.md`](06-migration-internal.md). مراحل زیر روش دستی قبلی است.
 
 1. رکورد DNS و گواهی SSL برای دامنه (مثلاً `innovation.shastan.ir`).

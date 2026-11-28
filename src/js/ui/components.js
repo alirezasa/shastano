@@ -212,3 +212,12 @@ export function fileSize(n) {
   if (!n) return '';
   return n > 1048576 ? `${faNum((n / 1048576).toFixed(1))} مگابایت` : `${faNum(Math.ceil(n / 1024))} کیلوبایت`;
 }
+
+/** نشان «محرمانه» برای مواردی که در سایت عمومی منتشر نمی‌شوند */
+export function confidentialBadge(it) {
+  if (!(it?.Confidential === true || it?.Confidential === 1)) return '';
+  return html`<span class="shn-badge tw-bg-slate-800 tw-text-white" title="فقط هلدینگ و شرکت صاحب آن می‌بینند">${icon('fa-lock', 'tw-text-[9px]')}محرمانه</span>`;
+}
+
+/** عنوان نقش کاربر هلدینگ (سه گروه SHN-Admins / SHN-Operators / SHN-Reviewers) */
+export const HOLDING_ROLE_LABEL = { admin: 'ادمین سامانه', operator: 'مدیر بهره‌بردار', reviewer: 'کارشناس بررسی‌کننده' };

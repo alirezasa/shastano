@@ -7,7 +7,7 @@
 // نام لیست‌ها و ستون‌ها با اسکریپت sharepoint/provisioning/Install-ShastanPortal.ps1 یکسان است.
 
 import { CONFIG, siteUrl } from '../config.js';
-import { TYPES, REVIEW_TYPES } from '../schema.js';
+import { TYPES, REVIEW_TYPES, CONFIDENTIAL_TYPES, isConfidential } from '../schema.js';
 import { storage } from '../core/util.js';
 import { jalaliYear } from '../core/format.js';
 
@@ -105,8 +105,16 @@ export async function getCurrentUser() {
   const perms = await request(`${listUrl(typeList('challenges'))}/EffectiveBasePermissions`);
   const user = { isAnonymous: false, Id: me.Id, Title: me.Title, Email: me.Email, role: 'public' };
   if (has(perms, PERM.ApproveItems)) {
+    // سه گروه هلدینگ: SHN-Admins (مدیریت لیست‌ها)، SHN-Operators (مدیریت محتوای هلدینگ: رویدادها، انتشارات، …)
+    // و SHN-Reviewers (فقط بررسی و تأیید؛ روی رویدادها و انتشارات فقط خواندن)
     user.role = 'holding';
     user.isAdmin = has(perms, PERM.ManageLists);
+    let canManage = user.isAdmin;
+    if (!canManage) {
+      try { canManage = has(await request(`${listUrl(typeList('events'))}/EffectiveBasePermissions`), PERM.EditListItems); } catch { canManage = false; }
+    }
+    user.canManage = canManage;
+    user.holdingRole = user.isAdmin ? 'admin' : canManage ? 'operator' : 'reviewer';
   } else {
     // شرکتی که کاربر روی آیتم پروفایلش حق ویرایش دارد
     const rows = await request(`${listUrl(typeList('companies'))}/items?$select=Id,Title,EffectiveBasePermissions&$top=500`);
@@ -120,7 +128,11 @@ export async function getCurrentUser() {
 // ---------- خواندن عمومی ----------
 // فقط نسخه‌های تأییدشده (OData__ModerationStatus eq 0). کاربر ناشناس در هر صورت فقط همین را می‌بیند؛
 // فیلتر برای کاربران واردشده هم لازم است تا در صفحات عمومی پیش‌نویس‌ها نمایش داده نشوند.
+// موارد محرمانه هرگز Approved نمی‌شوند؛ شرط Confidential فقط لایه‌ی دوم حفاظت است.
 const PUBLIC_FILTER = "OData__ModerationStatus eq 0 and WorkflowStatus ne 'Archived'";
+const publicFilter = (type) => (CONFIDENTIAL_TYPES.includes(type) ? `${PUBLIC_FILTER} and Confidential ne 1` : PUBLIC_FILTER);
+/** وضعیت تأیید شیرپوینت هنگام انتشار: محرمانه = Pending (۲) تا فقط کاربران دارای حق ویرایش (هلدینگ و شرکت صاحب آن) ببینند */
+const publishModeration = (type, confidential) => (CONFIDENTIAL_TYPES.includes(type) && confidential ? 2 : 0);
 
 async function cached(key, loader, minutes = 5) {
   const hit = session.get(key);
@@ -137,7 +149,7 @@ export const getCategories = () => cached('shn.categories', async () => (await g
 
 export async function getPublicItems(type) {
   return cached(`shn.pub.${type}`, async () => {
-    const rows = await getAll(`${listUrl(typeList(type))}/items?${selectFor(type, { isPublic: true })}&$filter=${encodeURIComponent(PUBLIC_FILTER)}&$orderby=Id desc&$top=500`);
+    const rows = await getAll(`${listUrl(typeList(type))}/items?${selectFor(type, { isPublic: true })}&$filter=${encodeURIComponent(publicFilter(type))}&$orderby=Id desc&$top=500`);
     return rows.map((r) => shape(type, r));
   });
 }
@@ -322,10 +334,12 @@ export async function saveItem(type, id, values, { submit = false, files = [] } 
     set.Company = cl;
   }
 
+  const before = id ? await getItem(type, id) : null;
+  const confidential = CONFIDENTIAL_TYPES.includes(type) && ('Confidential' in values ? !!values.Confidential : isConfidential(before));
   if (u.role === 'holding') {
     set.WorkflowStatus = 'Published';
     set.ReviewedOn = stamp;
-    if (!id) set.PublishedOn = stamp;
+    if (!id && !confidential) set.PublishedOn = stamp;
   } else {
     set.WorkflowStatus = submit ? 'Submitted' : 'Draft';
     if (submit) set.SubmittedOn = stamp;
@@ -333,6 +347,9 @@ export async function saveItem(type, id, values, { submit = false, files = [] } 
   if (!id && type === 'challenges' && !set.CallStatus) set.CallStatus = 'Open';
 
   let targetId = id;
+  // انتشار محرمانه‌ی موردی که قبلاً عمومی منتشر شده: نسخه‌ی تأییدشده‌ی قبلی باید از دسترس عموم خارج شود
+  if (u.role === 'holding' && confidential && before?.PublishedOn) { targetId = await reissueAsConfidential(type, before); set.PublishedOn = null; }
+  const holdingModeration = publishModeration(type, confidential);
   if (def.library && !id) {
     // کتابخانه‌ی اسناد: ابتدا فایل بارگذاری و سپس ستون‌های آیتم آن تنظیم می‌شود
     if (!files.length) throw new Error('فایل سند را انتخاب کنید.');
@@ -340,10 +357,10 @@ export async function saveItem(type, id, values, { submit = false, files = [] } 
   } else if (def.library && files.length) {
     throw new Error('برای جایگزینی فایل، سند جدید ثبت و سند قبلی را بایگانی کنید.');
   }
-  const newId = await jsomSave(type, targetId, set, { folderUrl, moderation: u.role === 'holding' ? 0 : null });
+  const newId = await jsomSave(type, targetId, set, { folderUrl, moderation: u.role === 'holding' ? holdingModeration : null });
   if (!id) {
     // کد رهگیری بعد از دریافت شناسه ساخته می‌شود
-    await jsomSave(type, newId, { ItemCode: `${def.codePrefix}-${jalaliYear()}-${String(newId).padStart(4, '0')}` }, { moderation: u.role === 'holding' ? 0 : null });
+    await jsomSave(type, newId, { ItemCode: `${def.codePrefix}-${jalaliYear()}-${String(newId).padStart(4, '0')}` }, { moderation: u.role === 'holding' ? holdingModeration : null });
   }
   if (files.length && !def.library) await addAttachments(type, newId, files);
   session.remove(`shn.pub.${type}`);
@@ -379,6 +396,48 @@ export async function getAllItems(type) {
   return rows.map((r) => shape(type, r));
 }
 
+/**
+ * بازسازی یک آیتم منتشرشده به‌صورت محرمانه.
+ * در لیست دارای Content Approval، کاربر ناشناس همیشه «آخرین نسخه‌ی تأییدشده» را می‌بیند؛ با تغییر وضعیت آیتم
+ * آن نسخه از دسترس خارج نمی‌شود. پس آیتم با همان مقادیر و پیوست‌ها در همان پوشه‌ی شرکت (بدون نسخه‌ی تأییدشده)
+ * ساخته، سابقه و پیشنهادهای مرتبط به شناسه‌ی جدید منتقل و آیتم قبلی به سطل بازیافت فرستاده می‌شود.
+ */
+async function reissueAsConfidential(type, item) {
+  const def = TYPES[type];
+  const raw = await request(`${listUrl(typeList(type))}/items(${Number(item.Id)})?$select=FileDirRef`);
+  const set = { ItemCode: item.Code, WorkflowStatus: item.WorkflowStatus, SubmittedOn: item.SubmittedOn || null, ReviewedOn: item.ReviewedOn || null, ReviewComments: item.LastComment?.Comment || null };
+  for (const f of def.fields) {
+    if (f.type === 'files') continue;
+    const v = f.type === 'domain' ? item.DomainId : f.type === 'category' ? item.CategoryId : item[f.name];
+    set[f.name] = toSpValue(f, v);
+  }
+  if (!def.noCompany && item.CompanyId) { const cl = new window.SP.FieldLookupValue(); cl.set_lookupId(item.CompanyId); set.Company = cl; }
+  const newId = await jsomSave(type, null, set, { folderUrl: raw.FileDirRef, moderation: 2 });
+  for (const a of item.Attachments || []) {
+    const res = await fetch(a.url, { credentials: 'same-origin' });
+    if (!res.ok) throw new Error(`کپی پیوست «${a.name}» ناموفق بود (${res.status}).`);
+    await request(`${listUrl(typeList(type))}/items(${newId})/AttachmentFiles/add(FileName='${encodeURIComponent(a.name.replace(/'/g, "''"))}')`, { method: 'POST', body: await res.arrayBuffer(), digest: true });
+  }
+  // سابقه (AuditLog) و پیشنهادهای مسئله به شناسه‌ی جدید
+  await jsomReady();
+  const SP = window.SP;
+  const ctx = new SP.ClientContext(web());
+  const audits = await getAll(`${listUrl(CONFIG.lists.audit)}/items?$select=Id&$filter=${encodeURIComponent(`ListName eq '${type}' and ItemId eq ${Number(item.Id)}`)}&$top=500`);
+  audits.forEach((r) => { const it = ctx.get_web().get_lists().getByTitle(CONFIG.lists.audit).getItemById(r.Id); it.set_item('ItemId', newId); it.update(); });
+  if (type === 'challenges') {
+    const props = await getAll(`${listUrl(CONFIG.lists.proposals)}/items?$select=Id&$filter=${encodeURIComponent(`ChallengeId eq ${Number(item.Id)}`)}&$top=500`);
+    props.forEach((r) => {
+      const it = ctx.get_web().get_lists().getByTitle(CONFIG.lists.proposals).getItemById(r.Id);
+      const lv = new SP.FieldLookupValue(); lv.set_lookupId(newId); it.set_item('Challenge', lv); it.update();
+    });
+  }
+  if (audits.length || type === 'challenges') await exec(ctx);
+  await request(`${listUrl(typeList(type))}/items(${Number(item.Id)})/recycle()`, { method: 'POST', digest: true });
+  await writeAudit(type, { ...item, Id: newId }, 'Confidential', `شناسه‌ی قبلی ${item.Id}`);
+  session.remove(`shn.pub.${type}`);
+  return newId;
+}
+
 const REVIEW_MAP = {
   Approve: { status: 'Published', moderation: 0 },
   Return: { status: 'Returned', moderation: 1 },
@@ -387,17 +446,24 @@ const REVIEW_MAP = {
   Restore: { status: 'Published', moderation: 0 }
 };
 
-async function review(type, id, action, comment = '') {
+async function review(type, id, action, comment = '', opts = {}) {
   await jsomReady();
   const u = await getCurrentUser();
-  const before = await getItem(type, id);
-  const m = REVIEW_MAP[action];
+  let before = await getItem(type, id);
+  const m = { ...REVIEW_MAP[action] };
   const stamp = new Date().toISOString();
+  const confidential = CONFIDENTIAL_TYPES.includes(type) && (opts.confidential ?? isConfidential(before));
+  if (confidential && m.moderation === 0) {
+    m.moderation = 2;
+    // قبلاً عمومی منتشر شده؛ نسخه‌ی تأییدشده‌ی قبلی برای ناشناس قابل خواندن می‌ماند → آیتم با شناسه‌ی جدید بازسازی می‌شود
+    if (before.PublishedOn) { id = await reissueAsConfidential(type, before); before = await getItem(type, id); }
+  }
   const reviewer = new window.SP.FieldUserValue();
   reviewer.set_lookupId(u.Id);
   const set = { WorkflowStatus: m.status, ReviewedOn: stamp, Reviewer: reviewer };
+  if (CONFIDENTIAL_TYPES.includes(type) && opts.confidential != null) set.Confidential = !!opts.confidential;
   if (comment) set.ReviewComments = comment; // آخرین نظر؛ تاریخچه‌ی کامل در AuditLog و Version History
-  if (action === 'Approve' && !before.PublishedOn) set.PublishedOn = stamp;
+  if (action === 'Approve' && !before.PublishedOn && !confidential) set.PublishedOn = stamp;
   await jsomSave(type, id, set, { moderation: m.moderation, moderationComment: comment });
   session.remove(`shn.pub.${type}`);
   const after = await getItem(type, id);
@@ -405,21 +471,40 @@ async function review(type, id, action, comment = '') {
 
   if (['Approve', 'Return', 'Reject'].includes(action)) {
     const author = await request(`${listUrl(typeList(type))}/items(${Number(id)})?$select=Author/EMail&$expand=Author`);
-    const labels = { Approve: 'تأیید و منتشر شد', Return: 'جهت اصلاح برگشت داده شد', Reject: 'رد شد' };
+    const labels = { Approve: confidential ? 'تأیید شد (محرمانه؛ در سایت عمومی منتشر نمی‌شود)' : 'تأیید و منتشر شد', Return: 'جهت اصلاح برگشت داده شد', Reject: 'رد شد' };
     await notify(author?.Author?.EMail, `${TYPES[type].label} «${after.Title}» ${labels[action]}`,
       `<div dir="rtl">${TYPES[type].label} «${after.Title}» توسط هلدینگ ${labels[action]}.${comment ? `<br><b>توضیحات:</b> ${comment.replace(/</g, '&lt;')}` : ''}</div>`);
   }
   return after;
 }
 
-export const approve = (type, id, comment = '') => review(type, id, 'Approve', comment);
+export const approve = (type, id, comment = '', opts = {}) => review(type, id, 'Approve', comment, opts);
+
+/** محرمانه کردن / عمومی کردن یک مورد (هلدینگ). روی مورد منتشرشده بلافاصله اثر دارد. */
+export async function setConfidential(type, id, value) {
+  if (!CONFIDENTIAL_TYPES.includes(type)) throw new Error('این نوع محتوا گزینه‌ی محرمانه ندارد.');
+  await jsomReady();
+  const u = await getCurrentUser();
+  if (u.role !== 'holding') { const e = new Error('دسترسی غیرمجاز'); e.status = 403; throw e; }
+  let it = await getItem(type, id);
+  const live = ['Published', 'Archived'].includes(it.WorkflowStatus);
+  if (value && it.PublishedOn) { id = await reissueAsConfidential(type, it); it = await getItem(type, id); }
+  const set = { Confidential: !!value };
+  if (!value && it.WorkflowStatus === 'Published' && !it.PublishedOn) set.PublishedOn = new Date().toISOString();
+  await jsomSave(type, id, set, { moderation: live ? (value ? 2 : 0) : null });
+  session.remove(`shn.pub.${type}`);
+  const after = await getItem(type, id);
+  await writeAudit(type, after, value ? 'Confidential' : 'Public');
+  return after;
+}
 export const returnItem = (type, id, reason) => review(type, id, 'Return', reason);
 export const reject = (type, id, reason) => review(type, id, 'Reject', reason);
 export const archive = (type, id, reason = '') => review(type, id, 'Archive', reason);
 export const restore = (type, id) => review(type, id, 'Restore', '');
 
 export async function setCallStatus(id, status) {
-  await jsomSave('challenges', id, { CallStatus: status }, { moderation: 0 });
+  const cur = await getItem('challenges', id);
+  await jsomSave('challenges', id, { CallStatus: status }, { moderation: publishModeration('challenges', isConfidential(cur)) });
   session.remove('shn.pub.challenges');
   const it = await getItem('challenges', id);
   await writeAudit('challenges', it, 'CallStatus', status);

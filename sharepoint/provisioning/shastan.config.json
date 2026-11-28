@@ -1,7 +1,7 @@
-{
-  "SiteUrl": "http://srv-shpfront:<PORT>",
-  "PublicUrl": "https://innovation.shastan.ir",
-  "WebApplicationName": "sharepoint - innovation",
+﻿{
+  "SiteUrl": "https://noavar.shastan.ir",
+  "PublicUrl": "https://noavar.shastan.ir",
+  "WebApplicationName": "",
   "Zone": "Auto",
   "EnableAnonymousOnWebApplication": true,
 
@@ -13,14 +13,16 @@
   },
 
   "DomainMap": { "AD.SHASTANGROUP.IR": "SHASTAN", "AD": "SHASTAN" },
-  "LegacyHosts": ["srv-shp-web"],
+  "LegacyHosts": ["srv-shp-web", "innovation.shastan.ir"],
 
   "CompaniesCsv": "companies.csv",
   "Categories": ["پتروشیمی", "نفت و گاز", "پالایش و روانکار", "خدمات مهندسی", "سرمایه‌گذاری"],
 
-  "HoldingAdminsMembers": ["SHASTAN\\SHN-Holding-Admins"],
-  "HoldingReviewersMembers": ["SHASTAN\\SHN-Holding-Reviewers"],
+  "AdminsMembers": ["SHASTAN\\SHN-Admins"],
+  "OperatorsMembers": ["SHASTAN\\SHN-Operators"],
+  "ReviewersMembers": ["SHASTAN\\SHN-Reviewers"],
   "VisitorsMembers": ["c:0(.s|true"],
+  "RemoveLegacyGroups": true,
 
   "HoldingNotifyEmails": "ict@shastan.ir"
 }

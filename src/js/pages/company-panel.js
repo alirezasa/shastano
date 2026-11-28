@@ -3,7 +3,7 @@ import { html, mount, shn, qs } from '../core/util.js';
 import { faNum, fmtDate, relTime } from '../core/format.js';
 import { TYPES, COMPANY_TYPES, WORKFLOW } from '../schema.js';
 import { getCurrentUser, getMyItems, getItem, saveItem, getDomains, getCategories, getHistory, getProposals, getPublishedVersion } from '../data/repository.js';
-import { icon, statusBadge, errorState, TONE, fileSize } from '../ui/components.js';
+import { icon, statusBadge, errorState, TONE, fileSize, confidentialBadge } from '../ui/components.js';
 import { renderFields, collectFields, showErrors, enhanceForm } from '../ui/forms.js';
 import { toast, confirmDialog } from '../ui/overlay.js';
 import { url } from '../ui/urls.js';
@@ -75,7 +75,7 @@ function renderDashboard(main, user, flat, returned) {
           empty: 'هنوز موردی ثبت نکرده‌اید.',
           columns: [
             { label: 'عنوان', render: (it) => html`<a href="${link({ view: 'item', type: it.type, id: it.Id })}" class="tw-font-bold hover:tw-text-ocean-700">${it.Title}</a><span class="tw-block tw-text-xs tw-text-ink-muted">${TYPES[it.type].label}</span>` },
-            { label: 'وضعیت', render: (it) => statusBadge(it.WorkflowStatus) },
+            { label: 'وضعیت', render: (it) => html`${statusBadge(it.WorkflowStatus)} ${confidentialBadge(it)}` },
             { label: 'آخرین تغییر', cls: 'tw-text-xs tw-text-ink-muted tw-whitespace-nowrap', render: (it) => relTime(it.Modified) }
           ]
         })}
@@ -112,7 +112,7 @@ function renderList(main, type, items) {
         { label: 'کد', cls: 'tw-text-xs tw-text-ink-muted tw-whitespace-nowrap', render: (it) => html`<span dir="ltr">${it.Code || '—'}</span>` },
         { label: 'عنوان', render: (it) => html`<a href="${link({ view: 'item', type, id: it.Id })}" class="tw-font-bold hover:tw-text-ocean-700">${it.Title}</a>
           ${it.WorkflowStatus !== 'Published' && it.HasPublishedVersion ? html`<span class="tw-mt-1 tw-block tw-text-[11px] tw-text-ocean-700">${icon('fa-circle-info')} نسخه‌ی قبلی همچنان منتشرشده است</span>` : ''}` },
-        { label: 'وضعیت', render: (it) => statusBadge(it.WorkflowStatus) },
+        { label: 'وضعیت', render: (it) => html`${statusBadge(it.WorkflowStatus)} ${confidentialBadge(it)}` },
         { label: 'آخرین تغییر', cls: 'tw-text-xs tw-text-ink-muted tw-whitespace-nowrap', render: (it) => relTime(it.Modified) }
       ],
       actions: (it) => html`<div class="tw-flex tw-justify-center tw-gap-1">
@@ -147,7 +147,7 @@ function mountForm(main, { type, item, domains, categories, user, back, title, n
     <form class="shn-card tw-overflow-hidden" novalidate data-shn="item-form">
       <div class="tw-flex tw-flex-wrap tw-items-center tw-justify-between tw-gap-3 tw-border-b tw-border-surface-line tw-px-6 tw-py-4">
         <h2 class="tw-flex tw-items-center tw-gap-2 tw-text-lg tw-font-bold">${icon(def.icon, 'tw-text-ocean-600')}${title}</h2>
-        ${item ? html`<span class="tw-flex tw-items-center tw-gap-2">${item.Code ? html`<span class="tw-text-xs tw-text-ink-muted" dir="ltr">${item.Code}</span>` : ''}${statusBadge(item.WorkflowStatus)}</span>` : ''}
+        ${item ? html`<span class="tw-flex tw-items-center tw-gap-2">${item.Code ? html`<span class="tw-text-xs tw-text-ink-muted" dir="ltr">${item.Code}</span>` : ''}${statusBadge(item.WorkflowStatus)}${confidentialBadge(item)}</span>` : ''}
       </div>
       <div class="tw-space-y-5 tw-px-6 tw-py-6">
         ${item?.WorkflowStatus === 'Returned' && item.LastComment ? html`<div class="tw-rounded-xl tw-border tw-border-orange-200 tw-bg-orange-50 tw-p-4 tw-text-sm tw-leading-7 tw-text-orange-900">
@@ -216,7 +216,7 @@ async function renderItem(main, type, id) {
     </div>
     <div class="tw-grid tw-gap-6 xl:tw-grid-cols-3">
       <article class="shn-card tw-p-6 xl:tw-col-span-2">
-        <div class="tw-flex tw-flex-wrap tw-items-center tw-gap-2">${statusBadge(it.WorkflowStatus)}${it.Code ? html`<span class="tw-text-xs tw-text-ink-muted" dir="ltr">${it.Code}</span>` : ''}</div>
+        <div class="tw-flex tw-flex-wrap tw-items-center tw-gap-2">${statusBadge(it.WorkflowStatus)}${confidentialBadge(it)}${it.Code ? html`<span class="tw-text-xs tw-text-ink-muted" dir="ltr">${it.Code}</span>` : ''}</div>
         <h2 class="tw-mt-3 tw-text-xl tw-font-bold tw-leading-9">${it.Title}</h2>
         ${pub ? html`<p class="tw-mt-2 tw-rounded-xl tw-bg-ocean-50 tw-p-3 tw-text-xs tw-text-ocean-900">${icon('fa-circle-info', 'tw-ms-1')} نسخه‌ی منتشرشده با عنوان «${pub.Title}» تا زمان تأیید تغییرات، در سایت نمایش داده می‌شود.</p>` : ''}
         <div class="tw-mt-5 tw-border-t tw-border-slate-100 tw-pt-5">${itemDetails(it)}</div>

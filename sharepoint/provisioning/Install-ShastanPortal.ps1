@@ -161,10 +161,12 @@ function Ensure-RoleDefinition([string]$name, [string]$description, $perms) {
 }
 # CancelCheckout = «Override List Behaviors»: هلدینگ همه‌ی آیتم‌ها را صرف‌نظر از تنظیمات سطح آیتم می‌بیند
 $roleContributor = Ensure-RoleDefinition 'Shastan Contributor' 'شرکت تابعه: مشاهده، ثبت و ویرایش (بدون حذف)' $permContributor
-$roleReviewer = Ensure-RoleDefinition 'Shastan Reviewer' 'کارشناس هلدینگ: بررسی و تأیید' $permReviewer
-$roleAdmin = Ensure-RoleDefinition 'Shastan Admin' 'مدیر سامانه در هلدینگ: تأیید و مدیریت لیست‌ها' $permAdmin
+$roleReviewer = Ensure-RoleDefinition 'Shastan Reviewer' 'کارشناس بررسی‌کننده‌ی هلدینگ: بررسی و تأیید' $permReviewer
+$roleOperator = Ensure-RoleDefinition 'Shastan Operator' 'مدیر بهره‌بردار: بررسی، تأیید و مدیریت محتوای هلدینگ (بدون مدیریت لیست‌ها)' $permReviewer
+$roleAdmin = Ensure-RoleDefinition 'Shastan Admin' 'ادمین سامانه: تأیید و مدیریت لیست‌ها' $permAdmin
 $roleRead = $web.RoleDefinitions.GetByType([Microsoft.SharePoint.SPRoleType]::Reader)
-Write-Ok 'Shastan Contributor / Reviewer / Admin'
+$roleFull = $web.RoleDefinitions.GetByType([Microsoft.SharePoint.SPRoleType]::Administrator)
+Write-Ok 'Shastan Contributor / Reviewer / Operator / Admin'
 
 function Ensure-Group([string]$name, [string]$description) {
   $g = $web.SiteGroups | Where-Object { $_.Name -eq $name }
@@ -199,26 +201,68 @@ function Grant($securable, $principal, $roleDef) {
 function Revoke($securable, $principal) {
   if ($principal) { try { $securable.RoleAssignments.Remove($principal) } catch { } }
 }
-
-$gAdmins = Ensure-Group 'SHN-Holding-Admins' 'مدیران سامانه‌ی نوآوری در هلدینگ شستان'
-$gReviewers = Ensure-Group 'SHN-Holding-Reviewers' 'کارشناسان بررسی و تأیید هلدینگ شستان'
-$gVisitors = Ensure-Group 'SHN-Visitors' 'همه‌ی کاربران واردشده (شرکت‌ها و هلدینگ)'
-Add-Members $gAdmins $config.HoldingAdminsMembers
-Add-Members $gReviewers $config.HoldingReviewersMembers
-Add-Members $gVisitors $config.VisitorsMembers
-# همه‌ی کاربرانی که با صفحه‌ی ورود (LDAP) وارد می‌شوند
-if ($auth.Forms) { Add-Members $gVisitors @("c:0(.s|forms:$($auth.MembershipProvider.ToLower())") }
-
-$companyGroups = @{}
-foreach ($c in $companies) {
-  $g = Ensure-Group "SHN-Company-$($c.CompanyCode)" "کاربران شرکت $($c.Title)"
-  Add-Members $g ($c.ADGroup -split '[;|]')
-  $companyGroups[$c.CompanyCode] = $g
+# مجوز دقیق: نقش‌های قبلی همان principal حذف و فقط این نقش داده می‌شود (اجرای دوباره نقش اضافه جمع نمی‌کند)
+function Set-Role($securable, $principal, $roleDef) {
+  if (-not $principal) { return }
+  Revoke $securable $principal
+  Grant $securable $principal $roleDef
+}
+# هویت‌های شیرپوینت یک فهرست عضو (گروه ویندوز و/یا Role Claim LDAP)
+function Resolve-Principals($logins, [string]$label) {
+  $out = @()
+  foreach ($raw in @($logins)) {
+    if ([string]::IsNullOrWhiteSpace($raw)) { continue }
+    foreach ($login in (Get-ShastanMemberClaims $raw $config)) {
+      try { $out += $web.EnsureUser($login) }
+      catch { Write-Note "$label : «$login» پیدا نشد ($($_.Exception.Message))" }
+    }
+  }
+  return $out
+}
+function Rename-Group([string]$old, [string]$new) {
+  $g = $web.SiteGroups | Where-Object { $_.Name -eq $old }
+  if ($g -and -not ($web.SiteGroups | Where-Object { $_.Name -eq $new })) { $g.Name = $new; $g.Update(); Write-Ok "گروه $old → $new" }
+}
+function Config-Members([string[]]$keys) {
+  foreach ($k in $keys) { if ($config.PSObject.Properties[$k] -and $config.$k) { return @($config.$k) } }
+  return @()
 }
 
-# دسترسی سطح سایت: همه‌ی کاربران واردشده و هلدینگ فقط «خواندن»؛ دسترسی واقعی روی لیست/پوشه داده می‌شود
+# چهار گروه سکو (نام گروه‌های قبلی SHN-Holding-* حفظ مجوزها با تغییر نام)
+#   SHN-Admins            ادمین سامانه — Full Control سایت + مدیریت لیست‌ها
+#   SHN-Operators         مدیر بهره‌بردار — بررسی و تأیید + مدیریت محتوای هلدینگ (رویدادها، انتشارات، لوگوها، دسته‌ها، تنظیمات)
+#   SHN-Reviewers         کارشناس بررسی‌کننده — بررسی و تأیید اطلاعات شرکت‌ها؛ محتوای هلدینگ فقط خواندن
+#   SHN-Company-Experts   کارشناسان شرکت — همه‌ی گروه‌های AD شرکت‌ها؛ تفکیک شرکت‌ها با مجوز مستقیم گروه AD هر شرکت روی پوشه‌ی خودش
+Rename-Group 'SHN-Holding-Admins' 'SHN-Admins'
+Rename-Group 'SHN-Holding-Reviewers' 'SHN-Reviewers'
+$gAdmins = Ensure-Group 'SHN-Admins' 'ادمین سامانه‌ی نوآوری'
+$gOperators = Ensure-Group 'SHN-Operators' 'مدیر بهره‌بردار: مدیریت محتوا و تأیید'
+$gReviewers = Ensure-Group 'SHN-Reviewers' 'کارشناسان بررسی‌کننده‌ی هلدینگ'
+$gExperts = Ensure-Group 'SHN-Company-Experts' 'کارشناسان شرکت‌های تابعه (همه‌ی شرکت‌ها)'
+Add-Members $gAdmins (Config-Members @('AdminsMembers', 'HoldingAdminsMembers'))
+Add-Members $gOperators (Config-Members @('OperatorsMembers'))
+Add-Members $gReviewers (Config-Members @('ReviewersMembers', 'HoldingReviewersMembers'))
+
+# گروه AD هر شرکت: عضو SHN-Company-Experts و مجوز مستقیم روی پوشه و پروفایل همان شرکت
+$companyPrincipals = @{}
+foreach ($c in $companies) {
+  $logins = $c.ADGroup -split '[;|]'
+  Add-Members $gExperts $logins
+  $companyPrincipals[$c.CompanyCode] = @(Resolve-Principals $logins "شرکت $($c.CompanyCode)")
+  if (-not $companyPrincipals[$c.CompanyCode].Count) { Write-Note "شرکت $($c.CompanyCode) هیچ گروه AD معتبری ندارد؛ کارشناسان آن پنل شرکت را نمی‌بینند (ستون ADGroup)" }
+}
+$allCompanyPrincipals = @($companyPrincipals.Values | ForEach-Object { $_ })
+
+# همه‌ی کاربران واردشده (ویندوز و صفحه‌ی ورود): «خواندن» سایت بدون گروه جداگانه
+$everyoneLogins = @(Config-Members @('VisitorsMembers'))
+if (-not $everyoneLogins) { $everyoneLogins = @('c:0(.s|true') }
+if ($auth.Forms) { $everyoneLogins += "c:0(.s|forms:$($auth.MembershipProvider.ToLower())" }
+$everyone = @(Resolve-Principals $everyoneLogins 'همه‌ی کاربران')
+
+# دسترسی سطح سایت: ادمین Full Control؛ بقیه فقط «خواندن»؛ دسترسی واقعی روی لیست/پوشه داده می‌شود
 if (-not $web.HasUniqueRoleAssignments) { $web.BreakRoleInheritance($true) }
-foreach ($g in @($gVisitors, $gReviewers, $gAdmins) + @($companyGroups.Values)) { Grant $web $g $roleRead }
+Set-Role $web $gAdmins $roleFull
+foreach ($g in @($gOperators, $gReviewers, $gExperts) + $everyone) { Set-Role $web $g $roleRead }
 $web.AnonymousState = [Microsoft.SharePoint.SPWeb+WebAnonymousState]::Enabled   # «Lists and libraries»
 $web.Update()
 # REST برای ناشناس به «Use Remote Interfaces» در سطح سایت نیاز دارد (بدون دادن حق خواندن همه‌ی لیست‌ها)
@@ -229,7 +273,8 @@ Write-Ok 'مجوزهای سطح سایت و دسترسی ناشناس «فقط �
 
 # ---------------------------------------------------------------- ۴. لیست‌ها
 Write-Step 'لیست‌ها و کتابخانه‌ها'
-$anonView = [Microsoft.SharePoint.SPBasePermissions]'ViewListItems, OpenItems, ViewVersions, Open, ViewPages, UseRemoteAPIs, UseClientIntegration'
+# بدون ViewVersions: کاربر ناشناس تاریخچه‌ی نسخه‌ها را نمی‌خواند
+$anonView = [Microsoft.SharePoint.SPBasePermissions]'ViewListItems, OpenItems, Open, ViewPages, UseRemoteAPIs, UseClientIntegration'
 
 function Get-FieldXml($f) {
   $n = $f.name
@@ -310,13 +355,17 @@ function Set-ListSecurity($list, $def) {
     'authenticated' { $list.AnonymousPermMask64 = [Microsoft.SharePoint.SPBasePermissions]::EmptyMask }
     'holding' {
       $list.AnonymousPermMask64 = [Microsoft.SharePoint.SPBasePermissions]::EmptyMask
-      Revoke $list $gVisitors
+      foreach ($p in $everyone) { Revoke $list $p }
+      Revoke $list $gExperts
       Revoke $list $web.AssociatedVisitorGroup
-      foreach ($g in $companyGroups.Values) { Revoke $list $g }
+      foreach ($p in $allCompanyPrincipals) { Revoke $list $p }
     }
   }
-  Grant $list $gReviewers $roleReviewer
-  Grant $list $gAdmins $roleAdmin
+  # محتوای هلدینگ: کارشناس بررسی فقط خواندن؛ بقیه‌ی لیست‌ها: بررسی و تأیید
+  $holdingContent = $def.key -in @('events', 'publications', 'logos', 'categories', 'domains', 'settings')
+  Set-Role $list $gReviewers $(if ($holdingContent) { $roleRead } else { $roleReviewer })
+  Set-Role $list $gOperators $roleOperator
+  Set-Role $list $gAdmins $roleAdmin
   $list.Update()
 }
 
@@ -340,7 +389,7 @@ foreach ($lib in @(@('SitePages', 'Site Pages'), @('SiteAssets', 'Site Assets'))
   if (-not $l.HasUniqueRoleAssignments) { $l.BreakRoleInheritance($true) }
   Revoke $l $web.AssociatedMemberGroup
   $l.AnonymousPermMask64 = $anonView
-  Grant $l $gAdmins $roleAdmin
+  Set-Role $l $gAdmins $roleAdmin
   $l.Update()
   Write-Ok "$($lib[0]): عمومی (فقط مشاهده)"
 }
@@ -421,7 +470,7 @@ foreach ($c in $companies) {
   }
   # فقط گروه همین شرکت روی آیتم پروفایلش حق ویرایش دارد
   if (-not $it.HasUniqueRoleAssignments) { $it.BreakRoleInheritance($true) }
-  Grant $it $companyGroups[$c.CompanyCode] $roleContributor
+  foreach ($p in $companyPrincipals[$c.CompanyCode]) { Set-Role $it $p $roleContributor }
 }
 Write-Ok "$($companies.Count) شرکت"
 
@@ -446,9 +495,22 @@ foreach ($def in ($defs.lists | Where-Object { $_.scope -eq 'folder' })) {
     $fi = Ensure-CompanyFolder $list $c.CompanyCode
     # نکته: مجوزهای لیست (از جمله دسترسی ناشناس) هنگام شکستن ارث‌بری کپی می‌شوند؛ پس لیست باید قبلاً تنظیم شده باشد
     if (-not $fi.HasUniqueRoleAssignments) { $fi.BreakRoleInheritance($true) }
-    Grant $fi $companyGroups[$c.CompanyCode] $role
+    foreach ($p in $companyPrincipals[$c.CompanyCode]) { Set-Role $fi $p $role }
   }
   Write-Ok "$($def.title): $($companies.Count) پوشه"
+}
+
+# ---------------------------------------------------------------- گروه‌های قدیمی
+# SHN-Visitors و SHN-Company-<کد> جای خود را به مجوز مستقیم «همه‌ی کاربران» و گروه AD هر شرکت داده‌اند.
+# حذف گروه، همه‌ی مجوزهای آن (سایت، لیست، پوشه و آیتم) را هم حذف می‌کند؛ پس فقط بعد از مجوزهای جدید انجام می‌شود.
+$legacy = @($web.SiteGroups | Where-Object { $_.Name -eq 'SHN-Visitors' -or ($_.Name -like 'SHN-Company-*' -and $_.Name -ne 'SHN-Company-Experts') })
+if ($legacy) {
+  if ($config.RemoveLegacyGroups -eq $false) {
+    $legacy | ForEach-Object { Write-Note "گروه قدیمی $($_.Name) باقی ماند (RemoveLegacyGroups = false)" }
+  } else {
+    Write-Step 'حذف گروه‌های قدیمی'
+    foreach ($g in $legacy) { $name = $g.Name; $web.SiteGroups.Remove($name); Write-Ok "حذف شد: $name" }
+  }
 }
 
 # ---------------------------------------------------------------- ۷. صفحه‌ی خانه

@@ -13,7 +13,7 @@
        دسترسی ناشناس Zoneها، پوشه‌ی اختصاصی شرکت‌ها، صفحه‌ی خانه
     3. نشانی‌های مطلق قدیمی (srv-shp-web:8080، ...) در ستون‌های متنی/نشانی همه‌ی لیست‌ها به نشانی جدید تبدیل می‌شوند
     4. بررسی سلامت داده: آیتم‌های بیرون از پوشه‌ی شرکت، آیتم در پوشه‌ی شرکت دیگر، ارجاع به شرکت/مسئله‌ی ناموجود،
-       گروه شرکت بدون عضو
+       شرکت بدون مجوز گروه AD، مورد محرمانه‌ی منتشرشده
     5. گزارش (و با -RemoveOldMembers حذف) اعضای دامنه‌ی قدیم در گروه‌های SHN-*
     6. Install-ShastanLayouts.ps1 + Deploy-ShastanFiles.ps1 + Test-ShastanAnonymous.ps1
 
@@ -208,14 +208,27 @@ foreach ($def in ($defs.lists | Where-Object { $_.scope -eq 'folder' })) {
   }
   if ($rows) { $issues += $rows.Count; $rows | ForEach-Object { Write-Note $_ } }
 }
-foreach ($code in ($codeById.Values | Sort-Object)) {
-  $g = $web.SiteGroups | Where-Object { $_.Name -eq "SHN-Company-$code" }
-  if (-not $g) { Write-Note "گروه SHN-Company-$code وجود ندارد (شرکت $code در companies.csv نیست؟)"; $issues++ }
-  elseif ($g.Users.Count -eq 0) { Write-Note "گروه SHN-Company-$code عضو ندارد؛ کاربران این شرکت پنل را نمی‌بینند (ستون ADGroup در companies.csv)"; $issues++ }
+# هر پروفایل شرکت باید مجوز اختصاصی «Shastan Contributor» برای گروه AD همان شرکت داشته باشد
+if ($companiesList) {
+  foreach ($c in (Get-Items $companiesList)) {
+    $ok = $c.HasUniqueRoleAssignments -and @($c.RoleAssignments | Where-Object { $_.RoleDefinitionBindings | Where-Object { $_.Name -eq 'Shastan Contributor' } }).Count
+    if (-not $ok) { Write-Note "شرکت $($c['CompanyCode']) «$($c.Title)»: گروه AD کارشناسان آن مجوز ندارد (companies.csv ستون ADGroup، سپس Install-ShastanPortal.ps1)"; $issues++ }
+  }
+}
+# محرمانه‌ها نباید Approved باشند (کاربر ناشناس نسخه‌ی تأییدشده را می‌بیند)
+foreach ($def in ($defs.lists | Where-Object { $_.fields | Where-Object { $_.name -eq 'Confidential' } })) {
+  $list = $web.Lists.TryGetList($def.title)
+  if (-not $list -or -not $list.Fields.ContainsFieldWithStaticName('Confidential')) { continue }
+  foreach ($it in (Get-Items $list)) {
+    if ($it['Confidential'] -and $it.ModerationInformation -and $it.ModerationInformation.Status -eq [Microsoft.SharePoint.SPModerationStatusType]::Approved) {
+      Write-Note "$($def.title) #$($it.ID) «$($it.Title)» محرمانه است ولی برای عموم منتشر شده؛ در پنل هلدینگ ← مدیریت محتوا یک‌بار «عمومی کردن» و دوباره «محرمانه کردن» را بزنید"
+      $issues++
+    }
+  }
 }
 if ($issues) {
   Write-Note "$issues مورد پیدا شد. اگر ShareGate شناسه‌ی شرکت‌ها/مسائل را عوض کرده، Lookupها را در ShareGate با گزینه‌ی حفظ شناسه دوباره منتقل کنید یا آیتم را از پنل هلدینگ اصلاح کنید."
-} else { Write-Ok 'همه‌ی آیتم‌ها در پوشه‌ی شرکت خودشان هستند و ارجاع‌ها سالم است' }
+} else { Write-Ok 'همه‌ی آیتم‌ها در پوشه‌ی شرکت خودشان هستند، ارجاع‌ها و مجوز شرکت‌ها سالم است و محرمانه‌ای منتشر نشده' }
 
 # ---------------------------------------------------------------- ۵. اعضای دامنه‌ی قدیم
 if ($OldDomain) {

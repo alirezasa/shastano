@@ -23,7 +23,9 @@ export const AUDIT_ACTIONS = {
   Reject: 'رد نهایی',
   Archive: 'بایگانی',
   Restore: 'بازگردانی از بایگانی',
-  CallStatus: 'تغییر وضعیت فراخوان'
+  CallStatus: 'تغییر وضعیت فراخوان',
+  Confidential: 'محرمانه شد (حذف از سایت عمومی)',
+  Public: 'از حالت محرمانه خارج شد'
 };
 
 export const PRIORITIES = [
@@ -52,7 +54,10 @@ const F = {
   description: { name: 'Description', label: 'شرح کامل', type: 'note', rows: 6 },
   progress: { name: 'Progress', label: 'درصد پیشرفت', type: 'percent' },
   start: { name: 'StartDate', label: 'تاریخ شروع', type: 'date' },
-  end: { name: 'EndDate', label: 'تاریخ پایان', type: 'date' }
+  end: { name: 'EndDate', label: 'تاریخ پایان', type: 'date' },
+  // محرمانه: حتی پس از تأیید هلدینگ در سایت عمومی منتشر نمی‌شود (در شیرپوینت هرگز Approved نمی‌شود؛
+  // پس کاربر ناشناس و شرکت‌های دیگر آن را نمی‌بینند و فقط هلدینگ و شرکت صاحب آن می‌بینند).
+  confidential: { name: 'Confidential', label: 'محرمانه — قابل انتشار عمومی نیست', type: 'boolean', hint: 'در صورت انتخاب، پس از تأیید هم فقط ادمین، مدیر بهره‌بردار، کارشناس بررسی هلدینگ و شرکت شما آن را می‌بینند.' }
 };
 
 export const TYPES = {
@@ -73,7 +78,8 @@ export const TYPES = {
       { name: 'TRL', label: 'سطح آمادگی فناوری مورد انتظار', type: 'choice', options: TRL, hint: 'TRL 1 پژوهش پایه … TRL 9 محصول تجاری اثبات‌شده' },
       { name: 'Keywords', label: 'کلیدواژه‌ها', type: 'text', max: 200, hint: 'با ویرگول جدا کنید' },
       { name: 'Attachments', label: 'پیوست‌ها (مشخصات فنی، نقشه، …)', type: 'files' },
-      { name: 'CallStatus', label: 'وضعیت فراخوان', type: 'choice', options: CALL_STATUS, holdingOnly: true }
+      { name: 'CallStatus', label: 'وضعیت فراخوان', type: 'choice', options: CALL_STATUS, holdingOnly: true },
+      F.confidential
     ],
     card: { meta: ['Domain', 'Priority'], date: 'Deadline' }
   },
@@ -87,7 +93,8 @@ export const TYPES = {
       F.title('عنوان طرح'), F.domain,
       { name: 'Partner', label: 'مجری / همکار', type: 'text', max: 160 },
       { name: 'ProjectStatus', label: 'وضعیت اجرا', type: 'choice', options: opt('در حال اجرا', 'تکمیل شده', 'متوقف شده'), required: true },
-      F.start, F.end, F.progress, F.summary, F.description
+      F.start, F.end, F.progress, F.summary, F.description,
+      F.confidential
     ],
     card: { meta: ['Domain', 'ProjectStatus'], date: 'StartDate', progress: 'Progress' }
   },
@@ -101,7 +108,8 @@ export const TYPES = {
       F.title('نام محصول / خدمت'), F.domain,
       { name: 'CertNo', label: 'شماره گواهی دانش‌بنیان', type: 'text', max: 60 },
       { name: 'Website', label: 'وب‌سایت / کاتالوگ آنلاین', type: 'url' },
-      F.summary, F.description
+      F.summary, F.description,
+      F.confidential
     ],
     card: { meta: ['Domain', 'CertNo'] }
   },
@@ -117,7 +125,8 @@ export const TYPES = {
       { name: 'ContractDate', label: 'تاریخ انعقاد', type: 'date', required: true },
       { name: 'DurationMonths', label: 'مدت (ماه)', type: 'number', min: 1, max: 120 },
       { name: 'ContractStatus', label: 'وضعیت', type: 'choice', options: opt('در حال اجرا', 'خاتمه یافته'), required: true },
-      F.summary
+      F.summary,
+      F.confidential
     ],
     card: { meta: ['Domain', 'Contractor'], date: 'ContractDate' }
   },
@@ -131,7 +140,8 @@ export const TYPES = {
       F.title('عنوان طرح'), F.domain,
       { name: 'Location', label: 'محل اجرا', type: 'text', max: 160 },
       { name: 'PlanStatus', label: 'وضعیت', type: 'choice', options: opt('مطالعاتی', 'در حال اجرا', 'بهره‌برداری شده'), required: true },
-      F.start, F.end, F.progress, F.summary, F.description
+      F.start, F.end, F.progress, F.summary, F.description,
+      F.confidential
     ],
     card: { meta: ['Domain', 'PlanStatus'], progress: 'Progress' }
   },
@@ -147,7 +157,8 @@ export const TYPES = {
       { name: 'Authority', label: 'مرجع ثبت', type: 'choice', options: opt('داخلی', 'بین‌المللی'), required: true },
       { name: 'RegDate', label: 'تاریخ ثبت', type: 'date', required: true },
       { name: 'Inventors', label: 'مخترعین', type: 'text', max: 255 },
-      F.summary
+      F.summary,
+      F.confidential
     ],
     card: { meta: ['Domain', 'Authority'], date: 'RegDate' }
   },
@@ -162,7 +173,8 @@ export const TYPES = {
       { name: 'Party', label: 'طرف تفاهم‌نامه', type: 'text', required: true, max: 160 },
       { name: 'SignDate', label: 'تاریخ امضا', type: 'date', required: true },
       { name: 'EndDate', label: 'تاریخ اعتبار', type: 'date' },
-      F.summary
+      F.summary,
+      F.confidential
     ],
     card: { meta: ['Domain', 'Party'], date: 'SignDate' }
   },
@@ -237,6 +249,9 @@ export const TYPES = {
 export const COMPANY_TYPES = ['challenges', 'rd', 'products', 'contracts', 'plans', 'patents', 'mous'];
 /** انواع نمایش داده‌شده در صفحه‌ی catalog */
 export const CATALOG_TYPES = ['rd', 'products', 'contracts', 'plans', 'patents', 'mous', 'events', 'publications'];
+/** انواعی که گزینه‌ی «محرمانه» دارند */
+export const CONFIDENTIAL_TYPES = COMPANY_TYPES;
+export const isConfidential = (it) => it?.Confidential === true || it?.Confidential === 1 || it?.Confidential === 'true';
 /** انواعی که هلدینگ بررسی می‌کند */
 export const REVIEW_TYPES = ['challenges', 'rd', 'products', 'contracts', 'plans', 'patents', 'mous', 'companies', 'contacts'];
 

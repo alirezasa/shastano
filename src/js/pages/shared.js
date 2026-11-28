@@ -17,6 +17,7 @@ export function fieldValue(f, it) {
   if (f.type === 'domain') return it.DomainTitle || '—';
   if (f.type === 'category') return it.CategoryTitle || '—';
   const v = it[f.name];
+  if (f.type === 'boolean') return v ? 'بله' : 'خیر';
   if (v == null || v === '') return '—';
   if (f.type === 'date') return fmtDate(v);
   if (f.type === 'choice') return choiceLabel(f, v);
@@ -31,7 +32,7 @@ export function fieldValue(f, it) {
 /** جزئیات کامل یک قلم (برای مودال عمومی و کارتابل) */
 export function itemDetails(it, { skip = [] } = {}) {
   const def = TYPES[it.type];
-  const fields = def.fields.filter((f) => f.type !== 'files' && !f.holdingOnly && f.name !== 'Title' && !skip.includes(f.name));
+  const fields = def.fields.filter((f) => f.type !== 'files' && !f.holdingOnly && f.name !== 'Title' && !skip.includes(f.name) && (f.type !== 'boolean' || it[f.name]));
   const short = fields.filter((f) => f.type !== 'note');
   const long = fields.filter((f) => f.type === 'note');
   return html`

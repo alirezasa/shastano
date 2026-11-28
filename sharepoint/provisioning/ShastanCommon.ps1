@@ -2,11 +2,11 @@
   توابع مشترک اسکریپت‌های سکوی نوآوری (با dot-source بارگذاری می‌شود).
 #>
 
-# SiteUrl هنوز نمونه است؟ (مثلاً http://srv-shpfront:<PORT>)
+# SiteUrl هنوز نمونه است؟ (مثلاً <PORT> یا <HOST>)
 function Assert-ShastanConfig($config) {
   $u = [string]$config.SiteUrl
   if (-not $u -or $u -match '[<>]' -or -not [Uri]::IsWellFormedUriString($u, [UriKind]::Absolute)) {
-    throw "SiteUrl در shastan.config.json تکمیل نشده است: «$u» — نشانی داخلی وب‌اپلیکیشن جدید را بنویسید (مثلاً http://srv-shpfront:2030)."
+    throw "SiteUrl در shastan.config.json تکمیل نشده است: «$u» — نشانی داخلی وب‌اپلیکیشن جدید را بنویسید (مثلاً https://noavar.shastan.ir)."
   }
   $p = [string]$config.PublicUrl
   if ($p -and ($p -match '[<>]' -or -not [Uri]::IsWellFormedUriString($p, [UriKind]::Absolute))) {

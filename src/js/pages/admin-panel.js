@@ -1,13 +1,13 @@
 // کارتابل و مدیریت هلدینگ
 import { html, mount, shn, qs, normalizeFa } from '../core/util.js';
 import { faNum, fmtDate, relTime, daysLeft } from '../core/format.js';
-import { TYPES, REVIEW_TYPES, WORKFLOW, CALL_STATUS, AUDIT_ACTIONS, choiceLabel } from '../schema.js';
+import { TYPES, REVIEW_TYPES, WORKFLOW, CALL_STATUS, AUDIT_ACTIONS, CONFIDENTIAL_TYPES, choiceLabel } from '../schema.js';
 import {
-  getReviewQueue, getAllItems, getItem, getPublishedVersion, getHistory, approve, returnItem, reject, archive, restore,
+  getReviewQueue, getAllItems, getItem, getPublishedVersion, getHistory, approve, returnItem, reject, archive, restore, setConfidential,
   setCallStatus, getMessages, setMessageStatus, getProposals, setProposalStatus, getAudit, getDomains, getCategories,
   getPublicItems, saveItem
 } from '../data/repository.js';
-import { icon, statusBadge, errorState, TONE, fileSize, callBadge } from '../ui/components.js';
+import { icon, statusBadge, errorState, TONE, fileSize, callBadge, confidentialBadge, HOLDING_ROLE_LABEL } from '../ui/components.js';
 import { renderFields, collectFields, showErrors, enhanceForm } from '../ui/forms.js';
 import { openDialog, confirmDialog, toast } from '../ui/overlay.js';
 import { url } from '../ui/urls.js';
@@ -38,11 +38,17 @@ export async function init(user) {
     { key: 'audit', label: 'لاگ عملیات', icon: 'fa-clock-rotate-left', href: link({ view: 'audit' }) }
   ];
   const active = view === 'content' || view === 'form' ? `content:${type}` : view;
-  const main = renderShell(root, { title: 'کارتابل مدیریت، بررسی و تأیید اطلاعات', subtitle: `${user.Title} — اطلاعات ارسالی شرکت‌های تابعه را بررسی، تأیید یا برای اصلاح برگردانید.`, badge: 'پنل هلدینگ شستان', nav, active });
+  const roleLabel = HOLDING_ROLE_LABEL[user.holdingRole] || 'هلدینگ';
+  const main = renderShell(root, { title: 'کارتابل مدیریت، بررسی و تأیید اطلاعات', subtitle: `${user.Title} (${roleLabel}) — اطلاعات ارسالی شرکت‌های تابعه را بررسی، تأیید یا برای اصلاح برگردانید.`, badge: 'پنل هلدینگ شستان', nav, active });
+  // کارشناس بررسی‌کننده: فقط بررسی و تأیید؛ ثبت/ویرایش محتوای هلدینگ، بایگانی و وضعیت فراخوان با ادمین و مدیر بهره‌بردار
+  const canManage = user.canManage !== false;
 
   try {
-    if (view === 'content' && type) await renderContent(main, type);
-    else if (view === 'form' && type) await renderAdminForm(main, type, Number(qs('id')) || null);
+    if (view === 'content' && type) await renderContent(main, type, canManage);
+    else if (view === 'form' && type) {
+      if (!canManage) mount(main, errorState({ message: 'ثبت و ویرایش محتوا فقط برای ادمین و مدیر بهره‌بردار مجاز است.' }));
+      else await renderAdminForm(main, type, Number(qs('id')) || null);
+    }
     else if (view === 'proposals') await renderProposals(main);
     else if (view === 'messages') renderMessages(main, messages);
     else if (view === 'reports') await renderReports(main, queue);
@@ -81,7 +87,7 @@ function renderInbox(main, queue, newMessages) {
       columns: [
         { label: html`<input type="checkbox" class="tw-h-4 tw-w-4" data-check-all aria-label="انتخاب همه">`, render: (it) => html`<input type="checkbox" class="tw-h-4 tw-w-4" data-check="${it.type}:${it.Id}" aria-label="انتخاب ${it.Title}">` },
         { label: 'نوع', cls: 'tw-whitespace-nowrap', render: (it) => html`<span class="shn-chip ${TONE[TYPES[it.type].tone].chip}">${icon(TYPES[it.type].icon, 'tw-text-[9px]')}${TYPES[it.type].label}</span>` },
-        { label: 'عنوان', render: (it) => html`<button type="button" class="tw-text-right tw-font-bold hover:tw-text-ocean-700" data-review="${it.type}:${it.Id}">${it.Title}</button>
+        { label: 'عنوان', render: (it) => html`<button type="button" class="tw-text-right tw-font-bold hover:tw-text-ocean-700" data-review="${it.type}:${it.Id}">${it.Title}</button> ${confidentialBadge(it)}
           <span class="tw-block tw-text-[11px] tw-text-ink-muted" dir="ltr">${it.Code || ''}</span>` },
         { label: 'شرکت', cls: 'tw-text-xs', render: (it) => it.CompanyTitle },
         { label: 'نوع درخواست', cls: 'tw-whitespace-nowrap', render: (it) => (it.HasPublishedVersion ? html`<span class="shn-badge tw-bg-ocean-100 tw-text-ocean-800">${icon('fa-code-compare', 'tw-text-[9px]')}ویرایش</span>` : html`<span class="shn-badge tw-bg-brand-100 tw-text-brand-800">${icon('fa-plus', 'tw-text-[9px]')}جدید</span>`) },
@@ -139,8 +145,9 @@ async function openReview(type, id) {
   mount(dlg.body, html`
     <div class="tw-flex tw-flex-wrap tw-items-center tw-gap-2">
       <span class="shn-chip ${TONE[def.tone].chip}">${icon(def.icon, 'tw-text-[9px]')}${def.label}</span>
-      ${statusBadge(it.WorkflowStatus)} ${it.Code ? html`<span class="tw-text-xs tw-text-ink-muted" dir="ltr">${it.Code}</span>` : ''}
+      ${statusBadge(it.WorkflowStatus)} ${confidentialBadge(it)} ${it.Code ? html`<span class="tw-text-xs tw-text-ink-muted" dir="ltr">${it.Code}</span>` : ''}
     </div>
+    ${confidentialBadge(it) ? html`<p class="tw-mt-3 tw-rounded-xl tw-bg-slate-100 tw-p-3 tw-text-xs tw-leading-6">${icon('fa-lock', 'tw-ms-1')} این مورد <b>محرمانه</b> است: پس از تأیید در سایت عمومی منتشر نمی‌شود و فقط ادمین، مدیر بهره‌بردار، کارشناس بررسی و شرکت صاحب آن آن را می‌بینند.</p>` : ''}
     <h3 class="tw-mt-3 tw-text-lg tw-font-bold tw-leading-8">${it.Title}</h3>
     <p class="tw-mt-1 tw-text-xs tw-text-ink-muted">${it.CompanyTitle ? html`${icon('fa-building')} ${it.CompanyTitle} · ` : ''}ارسال توسط ${it.AuthorTitle || '—'} · ${fmtDate(it.SubmittedOn || it.Modified)}</p>
     ${pub ? html`<section class="tw-mt-5"><h4 class="tw-mb-2 tw-flex tw-items-center tw-gap-2 tw-text-sm tw-font-bold">${icon('fa-code-compare', 'tw-text-ocean-600')} مقایسه با نسخه‌ی منتشرشده</h4>${diffTable(type, pub, it)}</section>` : ''}
@@ -149,7 +156,9 @@ async function openReview(type, id) {
 
   const footer = document.createElement('div');
   footer.className = 'tw-flex tw-flex-wrap tw-items-center tw-justify-end tw-gap-2 tw-border-t tw-border-surface-line tw-bg-slate-50 tw-px-5 tw-py-3';
+  const canConf = CONFIDENTIAL_TYPES.includes(type);
   mount(footer, pending ? html`
+    ${canConf ? html`<label class="tw-me-auto tw-flex tw-cursor-pointer tw-items-center tw-gap-2 tw-text-xs tw-font-bold"><input type="checkbox" class="tw-h-4 tw-w-4" data-conf ${it.Confidential ? 'checked' : ''}>${icon('fa-lock')} محرمانه — در سایت عمومی منتشر نشود</label>` : ''}
     <button type="button" class="shn-btn shn-btn-danger" data-act="reject">${icon('fa-ban')} رد نهایی</button>
     <button type="button" class="shn-btn shn-btn-warning" data-act="return">${icon('fa-rotate-left')} برگشت جهت اصلاح</button>
     <button type="button" class="shn-btn shn-btn-brand" data-act="approve">${icon('fa-check')} تأیید و انتشار</button>` : html`<span class="tw-text-xs tw-text-ink-muted">این مورد در وضعیت «${WORKFLOW[it.WorkflowStatus]?.label}» است.</span>`);
@@ -158,8 +167,11 @@ async function openReview(type, id) {
   footer.addEventListener('click', async (e) => {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (!act) return;
+    const conf = canConf ? !!footer.querySelector('[data-conf]')?.checked : false;
     const cfg = {
-      approve: { title: 'تأیید و انتشار', message: `«${it.Title}» تأیید و در سایت عمومی منتشر می‌شود.`, confirmText: 'تأیید و انتشار', tone: 'brand', reason: { label: 'توضیحات (اختیاری)', required: false } },
+      approve: conf
+        ? { title: 'تأیید (محرمانه)', message: `«${it.Title}» تأیید می‌شود ولی چون محرمانه است در سایت عمومی منتشر نمی‌شود.`, confirmText: 'تأیید', tone: 'brand', reason: { label: 'توضیحات (اختیاری)', required: false } }
+        : { title: 'تأیید و انتشار', message: `«${it.Title}» تأیید و در سایت عمومی منتشر می‌شود.`, confirmText: 'تأیید و انتشار', tone: 'brand', reason: { label: 'توضیحات (اختیاری)', required: false } },
       return: { title: 'برگشت جهت اصلاح', message: 'درخواست برای اصلاح به شرکت برگردانده می‌شود. دلیل و موارد اصلاحی را دقیق بنویسید.', confirmText: 'برگشت به شرکت', tone: 'warning', reason: { label: 'موارد اصلاحی', required: true, placeholder: 'مثلاً: شرح چالش کلی است؛ میزان فعلی مصرف و هدف کمی را اضافه کنید.' } },
       reject: { title: 'رد نهایی', message: 'درخواست به‌طور نهایی رد می‌شود و شرکت امکان ارسال مجدد آن را ندارد.', confirmText: 'رد نهایی', tone: 'danger', reason: { label: 'دلیل رد', required: true } }
     }[act];
@@ -167,10 +179,10 @@ async function openReview(type, id) {
     if (!res) return;
     footer.querySelectorAll('button').forEach((b) => { b.disabled = true; });
     try {
-      if (act === 'approve') await approve(type, id, res.reason);
+      if (act === 'approve') await approve(type, id, res.reason, canConf ? { confidential: conf } : {});
       if (act === 'return') await returnItem(type, id, res.reason);
       if (act === 'reject') await reject(type, id, res.reason);
-      toast({ approve: 'تأیید و منتشر شد.', return: 'برای اصلاح به شرکت برگشت داده شد.', reject: 'درخواست رد شد.' }[act]);
+      toast({ approve: conf ? 'تأیید شد (محرمانه؛ منتشر نمی‌شود).' : 'تأیید و منتشر شد.', return: 'برای اصلاح به شرکت برگشت داده شد.', reject: 'درخواست رد شد.' }[act]);
       dlg.close();
       setTimeout(() => location.reload(), 500);
     } catch (err) {
@@ -181,14 +193,14 @@ async function openReview(type, id) {
 }
 
 // ---------- مدیریت محتوا ----------
-async function renderContent(main, type) {
+async function renderContent(main, type, canManage = true) {
   const def = TYPES[type];
   const items = await getAllItems(type);
   const status = qs('status') || 'all';
   const q = normalizeFa(qs('q') || '');
   let shown = status === 'all' ? items : items.filter((x) => x.WorkflowStatus === status);
   if (q) shown = shown.filter((x) => normalizeFa(`${x.Title} ${x.CompanyTitle} ${x.Code}`).includes(q));
-  const holdingOwned = def.owner === 'holding';
+  const holdingOwned = def.owner === 'holding' && canManage;
 
   mount(main, html`
     <div class="tw-mb-4 tw-flex tw-flex-wrap tw-items-center tw-justify-between tw-gap-3">
@@ -207,17 +219,18 @@ async function renderContent(main, type) {
     </div>
     ${itemsTable(shown, {
       columns: [
-        { label: 'عنوان', render: (it) => html`<button type="button" class="tw-text-right tw-font-bold hover:tw-text-ocean-700" data-view="${it.Id}">${it.Title}</button><span class="tw-block tw-text-[11px] tw-text-ink-muted" dir="ltr">${it.Code || ''}</span>` },
+        { label: 'عنوان', render: (it) => html`<button type="button" class="tw-text-right tw-font-bold hover:tw-text-ocean-700" data-view="${it.Id}">${it.Title}</button> ${confidentialBadge(it)}<span class="tw-block tw-text-[11px] tw-text-ink-muted" dir="ltr">${it.Code || ''}</span>` },
         ...(def.noCompany ? [] : [{ label: 'شرکت', cls: 'tw-text-xs', render: (it) => it.CompanyTitle }]),
         { label: 'وضعیت', render: (it) => html`${statusBadge(it.WorkflowStatus)}${type === 'challenges' && it.WorkflowStatus === 'Published' ? html`<span class="tw-mt-1 tw-block">${callBadge(it)}</span>` : ''}` },
         { label: 'آخرین تغییر', cls: 'tw-whitespace-nowrap tw-text-xs tw-text-ink-muted', render: (it) => relTime(it.Modified) }
       ],
       actions: (it) => html`<div class="tw-flex tw-justify-center tw-gap-1">
         ${it.WorkflowStatus === 'Submitted' ? html`<a href="${link({ review: `${type}:${it.Id}` })}" class="shn-btn shn-btn-sm shn-btn-primary">بررسی</a>` : ''}
-        ${type === 'challenges' && it.WorkflowStatus === 'Published' ? html`<button type="button" class="shn-btn shn-btn-sm shn-btn-soft" data-call="${it.Id}" title="وضعیت فراخوان">${icon('fa-bullhorn')}<span class="tw-sr-only">وضعیت فراخوان</span></button>` : ''}
+        ${canManage && type === 'challenges' && it.WorkflowStatus === 'Published' ? html`<button type="button" class="shn-btn shn-btn-sm shn-btn-soft" data-call="${it.Id}" title="وضعیت فراخوان">${icon('fa-bullhorn')}<span class="tw-sr-only">وضعیت فراخوان</span></button>` : ''}
         ${holdingOwned ? html`<a href="${link({ view: 'form', type, id: it.Id })}" class="shn-btn shn-btn-sm shn-btn-soft" title="ویرایش">${icon('fa-pen')}<span class="tw-sr-only">ویرایش</span></a>` : ''}
-        ${it.WorkflowStatus === 'Published' ? html`<button type="button" class="shn-btn shn-btn-sm shn-btn-soft" data-archive="${it.Id}" title="بایگانی">${icon('fa-box-archive')}<span class="tw-sr-only">بایگانی</span></button>` : ''}
-        ${it.WorkflowStatus === 'Archived' ? html`<button type="button" class="shn-btn shn-btn-sm shn-btn-soft" data-restore="${it.Id}" title="بازگردانی">${icon('fa-box-open')}<span class="tw-sr-only">بازگردانی</span></button>` : ''}
+        ${CONFIDENTIAL_TYPES.includes(type) && ['Published', 'Archived'].includes(it.WorkflowStatus) ? html`<button type="button" class="shn-btn shn-btn-sm shn-btn-soft" data-conf-toggle="${it.Id}" title="${it.Confidential ? 'عمومی کردن' : 'محرمانه کردن'}">${icon(it.Confidential ? 'fa-lock-open' : 'fa-lock')}<span class="tw-sr-only">${it.Confidential ? 'عمومی کردن' : 'محرمانه کردن'}</span></button>` : ''}
+        ${canManage && it.WorkflowStatus === 'Published' ? html`<button type="button" class="shn-btn shn-btn-sm shn-btn-soft" data-archive="${it.Id}" title="بایگانی">${icon('fa-box-archive')}<span class="tw-sr-only">بایگانی</span></button>` : ''}
+        ${canManage && it.WorkflowStatus === 'Archived' ? html`<button type="button" class="shn-btn shn-btn-sm shn-btn-soft" data-restore="${it.Id}" title="بازگردانی">${icon('fa-box-open')}<span class="tw-sr-only">بازگردانی</span></button>` : ''}
       </div>`
     })}`);
 
@@ -230,6 +243,17 @@ async function renderContent(main, type) {
     const a = e.target.closest('[data-archive]');
     const r = e.target.closest('[data-restore]');
     const c = e.target.closest('[data-call]');
+    const cf = e.target.closest('[data-conf-toggle]');
+    if (cf) {
+      const it = items.find((x) => x.Id === Number(cf.dataset.confToggle));
+      const toConf = !it.Confidential;
+      const ok = await confirmDialog(toConf
+        ? { title: 'محرمانه کردن', message: `«${it.Title}» از سایت عمومی حذف می‌شود و فقط هلدینگ و شرکت صاحب آن آن را می‌بینند.`, confirmText: 'محرمانه شود', tone: 'danger' }
+        : { title: 'عمومی کردن', message: `«${it.Title}» در سایت عمومی منتشر و برای همه (بدون ورود) قابل مشاهده می‌شود.`, confirmText: 'عمومی شود', tone: 'brand' });
+      if (!ok) return;
+      try { await setConfidential(type, it.Id, toConf); toast(toConf ? 'محرمانه شد.' : 'عمومی و منتشر شد.'); setTimeout(() => location.reload(), 500); } catch (err) { toast(err.message, 'error'); }
+      return;
+    }
     if (v) {
       const it = items.find((x) => x.Id === Number(v.dataset.view));
       const history = await getHistory(type, it.Id);
@@ -263,7 +287,7 @@ async function renderAdminForm(main, type, id) {
   mount(main, html`<form class="shn-card tw-overflow-hidden" novalidate data-admin-form>
     <div class="tw-border-b tw-border-surface-line tw-px-6 tw-py-4"><h2 class="tw-flex tw-items-center tw-gap-2 tw-text-lg tw-font-bold">${icon(def.icon, 'tw-text-ocean-600')}${id ? 'ویرایش' : 'ثبت'} ${def.label}</h2></div>
     <div class="tw-px-6 tw-py-6">
-      <p class="tw-mb-5 tw-rounded-xl tw-bg-slate-50 tw-p-3 tw-text-xs tw-text-ink-muted">${icon('fa-circle-info', 'tw-ms-1')} محتوای ثبت‌شده توسط هلدینگ بلافاصله منتشر می‌شود.</p>
+      <p class="tw-mb-5 tw-rounded-xl tw-bg-slate-50 tw-p-3 tw-text-xs tw-text-ink-muted">${icon('fa-circle-info', 'tw-ms-1')} محتوای ثبت‌شده توسط هلدینگ بلافاصله منتشر می‌شود (مگر «محرمانه» باشد).</p>
       ${renderFields(type, item || {}, { role: 'holding', domains, categories })}
     </div>
     <div class="tw-flex tw-justify-between tw-border-t tw-border-surface-line tw-bg-slate-50 tw-px-6 tw-py-4">

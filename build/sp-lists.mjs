@@ -32,6 +32,7 @@ function mapField(f) {
     case 'domain': return { name: 'Domain', label: f.label, type: 'Lookup', lookupList: 'TechDomains', indexed: true };
     case 'category': return { name: 'Category', label: f.label, type: 'Lookup', lookupList: 'CompanyCategories' };
     case 'date': return { name: f.name, label: f.label, type: 'DateOnly' };
+    case 'boolean': return { name: f.name, label: f.label, type: 'Boolean', default: false, indexed: f.name === 'Confidential' };
     case 'number': return { name: f.name, label: f.label, type: 'Number', min: f.min ?? null, maxValue: f.max ?? null };
     case 'percent': return { name: f.name, label: f.label, type: 'Number', min: 0, maxValue: 100 };
     default: return text(f.name, f.label, Math.min(f.max || 255, 255));
